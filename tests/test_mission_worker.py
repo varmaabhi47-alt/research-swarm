@@ -201,6 +201,7 @@ def test_unprivileged_coordinator_receives_required_runtime_environment():
 
     assert "sudo -u rs-coordinator env" in process_step
     assert "sudo -E" not in process_step
+    assert 'NVIDIA_BASE_URL="${NVIDIA_BASE_URL:-https://integrate.api.nvidia.com/v1}"' in process_step
     for variable in (
         "NVIDIA_API_KEY",
         "CLOUDFLARE_API_TOKEN",
