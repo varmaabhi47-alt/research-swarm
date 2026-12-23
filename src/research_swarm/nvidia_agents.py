@@ -11,6 +11,7 @@ from typing import Any
 
 from research_swarm.mission_graph import MissionGraph
 from research_swarm.models import create_nvidia_chat_model
+from research_swarm.specialist_catalog import get_specialist_profile, specialist_prompt
 
 
 def _assignment_schema(specialist_names: list[str], max_assignments: int) -> dict[str, Any]:
@@ -104,13 +105,8 @@ def create_nvidia_mission_graph(
     specialists: dict[str, Callable[[str], dict[str, Any]]] = {}
     for name in names:
         def run_specialist(objective: str, *, role: str = name) -> dict[str, Any]:
-            response = specialist_llm.invoke(
-                f"You are the {role} specialist. Complete only this assigned objective. "
-                "Separate evidence from interpretation. Put source identifiers or URLs "
-                "in evidence; if no sources were consulted, return an empty evidence list. "
-                "Never fabricate citations, data, experiments, or completed tool actions.\n"
-                f"Objective: {objective}"
-            )
+            profile = get_specialist_profile(role)
+            response = specialist_llm.invoke(specialist_prompt(profile, objective))
             if not isinstance(response, dict):
                 raise TypeError(f"NVIDIA specialist {role!r} returned invalid structured output.")
             return response
