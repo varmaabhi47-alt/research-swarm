@@ -141,8 +141,10 @@ def create_nvidia_mission_graph(
         response = planner_llm.invoke(
             "Create a concise research plan for this mission. Assign only the listed "
             "specialists. Give each a distinct, verifiable objective. Select the execution "
-            "runtime for every assignment. Browser assignments must include start_url "
-            "and exact allowed_domains hostnames (no wildcards). Do not invent "
+            "runtime for every assignment: use openhands for coding, files, and general "
+            "tool tasks; use browser_use only when interactive web navigation is "
+            "needed. Browser assignments must include start_url and exact "
+            "allowed_domains hostnames (no wildcards). Do not invent "
             "results or claim work has already been done.\n"
             f"Available specialists: {', '.join(names)}\nMission: {task}"
         )
