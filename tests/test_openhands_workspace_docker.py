@@ -1,60 +1,91 @@
-"""Exercise the upstream OpenHands DockerWorkspace on an isolated network."""
+"""Exercise the hardened upstream OpenHands DockerWorkspace through Squid."""
 from __future__ import annotations
 
 import os
-import tempfile
-import uuid
-from pathlib import Path
 
+import docker
 import pytest
 
+from research_swarm.assignment_dispatcher import _openhands_workspace
 from research_swarm.egress_gateway import EgressGateway
 
 
 @pytest.mark.integration
-def test_openhands_docker_workspace_executes_and_has_no_network_or_host_bypass():
-    docker = pytest.importorskip("docker")
-    pytest.importorskip("openhands.workspace")
-    from openhands.workspace import DockerWorkspace
-
+def test_openhands_workspace_has_model_only_egress_and_hardened_container(tmp_path):
     image = os.environ.get("RS_OPENHANDS_TEST_IMAGE")
-    if not image:
-        pytest.skip("Set RS_OPENHANDS_TEST_IMAGE to an immutable Agent Server digest")
+    squid_image = os.environ.get("RS_SQUID_TEST_IMAGE")
+    if not image or "@sha256:" not in image or not squid_image:
+        pytest.skip("Set immutable OpenHands and Squid image digests")
     client = docker.from_env()
     client.ping()
-    network = client.networks.create(
-        name="rs-openhands-test-" + uuid.uuid4().hex[:10],
-        driver="bridge",
-        internal=True,
-        enable_ipv6=False,
-        labels={"research-swarm.test": "openhands-workspace"},
+    session = EgressGateway(client, squid_image).open(
+        "openhands-workspace-egress",
+        ("example.com",),
+        mission_id="openhands-workspace-test",
+        lease_owner="openhands-ci",
+        lease_token="openhands-ci-lease",
+        resource_kind="openhands-egress-network",
     )
-    network.reload()
-    subnet = network.attrs["IPAM"]["Config"][0]["Subnet"]
-    bridge = "br-" + network.id[:12]
-    EgressGateway._install_host_firewall(bridge, subnet)
+    workspace_path = tmp_path / "workspace"
+    workspace_path.mkdir()
+    workspace_path.chmod(0o777)
+    workspace = None
     try:
-        with tempfile.TemporaryDirectory(prefix="rs-openhands-test-") as directory:
-            workspace_path = Path(directory)
-            workspace_path.chmod(0o777)
-            with DockerWorkspace(
-                server_image=image,
-                network=network.name,
-                volumes=[f"{workspace_path}:/workspace"],
-                detach_logs=False,
-                health_check_timeout=150,
-            ) as workspace:
-                written = workspace.execute_command(
-                    "printf 'openhands-docker-ok' > /workspace/worker-result.txt"
-                )
-                assert written.exit_code == 0
-                assert (workspace_path / "worker-result.txt").read_text() == "openhands-docker-ok"
-                outbound = workspace.execute_command(
-                    "python -c \"import urllib.request; urllib.request.urlopen('https://1.1.1.1', timeout=3)\"",
-                    timeout=8,
-                )
-                assert outbound.exit_code != 0
+        workspace = _openhands_workspace(
+            image, session.network.name, workspace_path, "http://egress-proxy:3128"
+        )
+        with workspace:
+            container = client.containers.get(workspace._container_id)
+            container.reload()
+            host = container.attrs["HostConfig"]
+            config = container.attrs["Config"]
+            assert host["NetworkMode"] == session.network.name
+            assert host["ReadonlyRootfs"] is True
+            assert "ALL" in host["CapDrop"]
+            assert any("no-new-privileges" in item for item in host["SecurityOpt"])
+            assert config["User"] not in ("", "0", "root")
+
+            probe = r'''
+import json
+import socket
+import urllib.request
+
+direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+proxied = urllib.request.build_opener(
+    urllib.request.ProxyHandler({"http": "http://egress-proxy:3128", "https": "http://egress-proxy:3128"})
+)
+def blocked(opener, url):
+    try:
+        opener.open(url, timeout=5)
+        return False
+    except Exception:
+        return True
+
+direct_blocked = blocked(direct, "https://1.1.1.1/")
+allowed_status = proxied.open("https://example.com/", timeout=12).status
+disallowed_blocked = blocked(proxied, "https://example.org/")
+private_ip_blocked = blocked(proxied, "https://127.0.0.1/")
+result = {
+    "direct_blocked": direct_blocked,
+    "allowed_status": allowed_status,
+    "disallowed_blocked": disallowed_blocked,
+    "private_ip_blocked": private_ip_blocked,
+}
+print(json.dumps(result), flush=True)
+if not (direct_blocked and allowed_status == 200 and disallowed_blocked and private_ip_blocked):
+    raise SystemExit(2)
+'''
+            executed = workspace.execute_command(
+                "python -c " + repr(probe),
+                timeout=30,
+            )
+            assert executed.exit_code == 0, executed.stdout + executed.stderr
+            assert '"allowed_status": 200' in executed.stdout
+            assert '"direct_blocked": true' in executed.stdout
+            assert '"disallowed_blocked": true' in executed.stdout
+            assert '"private_ip_blocked": true' in executed.stdout
     finally:
-        EgressGateway._remove_host_firewall(bridge, subnet)
-        network.remove()
+        if workspace is not None:
+            workspace.cleanup()
+        session.close()
         client.close()
