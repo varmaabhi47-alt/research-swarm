@@ -346,7 +346,7 @@ class DockerWorkerSupervisor:
             if live:
                 continue
             network.reload()
-            if labels.get("research-swarm.kind") == "egress-network":
+            if labels.get("research-swarm.kind") in {"egress-network", "openhands-network"}:
                 try:
                     from research_swarm.egress_gateway import EgressGateway
                     ipam = network.attrs.get("IPAM", {}).get("Config", [])
