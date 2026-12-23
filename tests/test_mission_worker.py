@@ -25,7 +25,21 @@ def build_store():
                 return []
             return [dict(row) for row in cursor.fetchall()]
 
+    def query_batch(statements):
+        with lock:
+            results = []
+            with connection:
+                for sql, params in statements:
+                    cursor = connection.execute(sql, tuple(params))
+                    results.append(
+                        [dict(row) for row in cursor.fetchall()]
+                        if cursor.description is not None
+                        else []
+                    )
+            return results
+
     db._query = query
+    db._query_batch = query_batch
     return MissionStore(db), connection
 
 
