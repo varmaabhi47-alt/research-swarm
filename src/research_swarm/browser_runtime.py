@@ -23,8 +23,16 @@ def create_browser_agent(task: str, start_url: str, allowed_domains: tuple[str, 
     validate_browser_url(start_url, grant.allowed_domains)
 
     api_key = os.getenv("OPENHANDS_API_KEY") or os.getenv("NVIDIA_API_KEY")
-    model = os.getenv("OPENHANDS_MODEL")
-    base_url = os.getenv("OPENHANDS_BASE_URL") or os.getenv("NVIDIA_BASE_URL")
+    model = (
+        os.getenv("OPENHANDS_MODEL")
+        or os.getenv("NVIDIA_MODEL")
+        or "nvidia/nemotron-3.5-lightning-30b-a3b"
+    )
+    base_url = (
+        os.getenv("OPENHANDS_BASE_URL")
+        or os.getenv("NVIDIA_BASE_URL")
+        or "https://integrate.api.nvidia.com/v1"
+    )
     if not api_key or not model:
         raise RuntimeError("OPENHANDS_API_KEY and OPENHANDS_MODEL are required")
 
