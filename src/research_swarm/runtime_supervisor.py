@@ -20,9 +20,9 @@ from typing import Any
 from research_swarm.mission_runtime import MissionStore
 
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
-_SECRET_ASSIGNMENT = re.compile(r"(?i)\\b(api[_-]?key|token|authorization|password)\\b(\\s*[:=]\\s*|\\s+)([^\\s,;]+)")
-_BEARER_SECRET = re.compile(r"(?i)\\bBearer\\s+[^\\s,;]+")
-_PROVIDER_SECRET = re.compile(r"\\b(?:nvapi-|sk-)[A-Za-z0-9_-]{12,}\\b")
+_SECRET_ASSIGNMENT = re.compile(r"(?i)\b(api[_-]?key|token|authorization|password)\b(\s*[:=]\s*|\s+)([^\s,;]+)")
+_BEARER_SECRET = re.compile(r"(?i)\bBearer\s+[^\s,;]+")
+_PROVIDER_SECRET = re.compile(r"\b(?:nvapi-|sk-)[A-Za-z0-9_-]{12,}\b")
 logger = logging.getLogger(__name__)
 
 
