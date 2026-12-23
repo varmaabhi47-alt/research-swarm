@@ -228,3 +228,24 @@ def test_reconcile_keeps_container_with_matching_live_lease():
 
     assert supervisor.reconcile_orphans(now=400) == []
     assert docker.containers.container.removed is False
+
+
+
+def test_worker_event_redacts_provider_and_bearer_secrets():
+    store = FakeStore()
+    supervisor = DockerWorkerSupervisor(
+        store=store,
+        docker_client=FakeDocker(),
+        lease_owner="worker-1",
+        lease_token="lease-1",
+    )
+    supervisor.record_event(
+        "mission-1",
+        "assignment-1",
+        "container-1",
+        {"kind": "progress", "message": "api_key=nvapi-123456789012345678 Bearer sk-abcdefghijklmnop"},
+    )
+    message = store.events[-1][2]["message"]
+    assert "nvapi-" not in message
+    assert "sk-abcdefghijklmnop" not in message
+    assert "[REDACTED]" in message
