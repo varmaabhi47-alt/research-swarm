@@ -94,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
         lease_owner=f"uid-{os.geteuid()}",
         lease_token=secrets.token_urlsafe(32),
         host_port=proxy_port,
+        resource_kind="coordinator-egress",
     )
     rules: list[tuple[str, tuple[str, ...]]] = []
     try:
