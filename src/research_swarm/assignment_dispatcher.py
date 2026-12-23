@@ -41,6 +41,52 @@ def _event_text(event: Any) -> str:
     return type(event).__name__
 
 
+def _openhands_workspace(server_image: str, network: str, workspace_path: Path, proxy_url: str):
+    """Use upstream DockerWorkspace with a hardened container and explicit model proxy."""
+    import importlib
+    from openhands.workspace import DockerWorkspace
+
+    docker_module = importlib.import_module("openhands.workspace.docker.workspace")
+    original_run_docker = docker_module._run_docker
+
+    def secure_run_docker(command, process_env):
+        command = list(command)
+        if command[:2] == ["docker", "run"]:
+            image_index = command.index(server_image)
+            command[image_index:image_index] = [
+                "--cap-drop=ALL",
+                "--security-opt=no-new-privileges:true",
+                "--pids-limit=256",
+                "--memory=2g",
+                "--cpus=2",
+                "--read-only",
+                "--tmpfs=/tmp:rw,nosuid,nodev,size=256m,mode=1777",
+                "--tmpfs=/home/openhands/.cache:rw,nosuid,nodev,size=128m,uid=10001,gid=10001",
+            ]
+        env = dict(process_env)
+        env.update({
+            "HTTP_PROXY": proxy_url,
+            "HTTPS_PROXY": proxy_url,
+            "http_proxy": proxy_url,
+            "https_proxy": proxy_url,
+            "NO_PROXY": "localhost,127.0.0.1,::1",
+            "no_proxy": "localhost,127.0.0.1,::1",
+        })
+        return original_run_docker(command, env)
+
+    docker_module._run_docker = secure_run_docker
+    try:
+        return DockerWorkspace(
+            server_image=server_image,
+            network=network,
+            volumes=[f"{workspace_path}:/workspace"],
+            forward_env=["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"],
+            detach_logs=False,
+        )
+    finally:
+        docker_module._run_docker = original_run_docker
+
+
 class DockerAssignmentDispatcher:
     """One OpenHands DockerWorkspace or Browser Use container per graph assignment."""
 
@@ -120,39 +166,29 @@ class DockerAssignmentDispatcher:
         from research_swarm.coding_runtime import create_coding_agent
 
         client = self.supervisor._docker()
-        network = client.networks.create(
-            name=f"rs-code-{assignment_id[:12]}",
-            driver="bridge",
-            internal=True,
-            enable_ipv6=False,
-            labels={
-                "research-swarm.managed": "true",
-                "research-swarm.assignment": assignment_id,
-                "research-swarm.mission": mission_id,
-                "research-swarm.lease-owner": self._active_lease[1],
-                "research-swarm.lease-token-sha256": hashlib.sha256(self._active_lease[2].encode()).hexdigest(),
-                "research-swarm.kind": "openhands-network",
-            },
+        lease = self._active_lease
+        if lease is None:
+            raise RuntimeError("OpenHands worker has no active mission lease")
+        model_base = (
+            os.getenv("OPENHANDS_BASE_URL")
+            or os.getenv("NVIDIA_BASE_URL")
+            or "https://integrate.api.nvidia.com/v1"
         )
-        network.reload()
-        ipam = network.attrs.get("IPAM", {}).get("Config", [])
-        subnet = ipam[0].get("Subnet") if ipam else None
-        if not subnet or network.attrs.get("EnableIPv6") or not network.attrs.get("Internal"):
-            network.remove()
-            raise RuntimeError("OpenHands workspace requires an IPv4 internal-only network")
-        bridge_interface = "br-" + network.id[:12]
-        try:
-            EgressGateway._install_host_firewall(bridge_interface, subnet)
-            workspace_path = Path(tempfile.mkdtemp(
-                prefix=f"rs-{assignment_id[:10]}-", dir=self.workspace_root
-            ))
-            # OpenHands Agent Server runs as an unprivileged UID inside Docker.
-            workspace_path.chmod(0o777)
-        except Exception:
-            EgressGateway._remove_host_firewall(bridge_interface, subnet)
-            network.remove()
-            raise
+        parsed_model = urlsplit(model_base)
+        if parsed_model.scheme != "https" or not parsed_model.hostname or parsed_model.port not in (None, 443):
+            raise ValueError("OpenHands model endpoint must be HTTPS on port 443")
+        session = EgressGateway(client, self.squid_image).open(
+            assignment_id + "-openhands", (parsed_model.hostname.lower(),),
+            mission_id=mission_id, lease_owner=lease[1], lease_token=lease[2],
+            resource_kind="openhands-egress-network",
+        )
+        network = session.network
+        workspace_path = Path(tempfile.mkdtemp(
+            prefix=f"rs-{assignment_id[:10]}-", dir=self.workspace_root
+        ))
+        workspace_path.chmod(0o777)
         conversation = None
+        workspace = None
         event_count = 0
 
         def on_event(event: Any) -> None:
@@ -171,12 +207,11 @@ class DockerAssignmentDispatcher:
                 mission_id, assignment_id, assignment_id,
                 {"kind": "openhands_container_starting", "message": "Provisioning OpenHands DockerWorkspace"},
             )
-            with DockerWorkspace(
-                server_image=self.openhands_server_image,
-                network=network.name,
-                volumes=[f"{workspace_path}:/workspace"],
-                detach_logs=False,
-            ) as workspace:
+            workspace = _openhands_workspace(
+                self.openhands_server_image, network.name, workspace_path,
+                "http://egress-proxy:3128",
+            )
+            with workspace:
                 container_id = str(workspace._container_id or assignment_id)
                 docker_container = client.containers.get(container_id)
                 docker_container.update(
@@ -185,8 +220,17 @@ class DockerAssignmentDispatcher:
                     pids_limit=256,
                 )
                 docker_container.reload()
-                if docker_container.attrs.get("HostConfig", {}).get("NetworkMode") != network.name:
-                    raise RuntimeError("OpenHands workspace escaped its internal-only network")
+                host_config = docker_container.attrs.get("HostConfig", {})
+                config = docker_container.attrs.get("Config", {})
+                security = host_config.get("SecurityOpt") or []
+                if (
+                    host_config.get("NetworkMode") != network.name
+                    or not host_config.get("ReadonlyRootfs")
+                    or "ALL" not in (host_config.get("CapDrop") or [])
+                    or not any("no-new-privileges" in item for item in security)
+                    or config.get("User") in (None, "", "0", "root")
+                ):
+                    raise RuntimeError("OpenHands Agent Server container failed its sandbox policy")
                 self.supervisor.record_event(
                     mission_id, assignment_id, container_id,
                     {"kind": "openhands_container_started", "message": "OpenHands Agent Server is healthy"},
@@ -276,11 +320,10 @@ class DockerAssignmentDispatcher:
                     conversation.close()
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("OpenHands conversation close failed: %s", exc)
-            EgressGateway._remove_host_firewall(bridge_interface, subnet)
             try:
-                network.remove()
+                session.close()
             except Exception as exc:  # noqa: BLE001
-                logger.debug("OpenHands network cleanup failed: %s", exc)
+                logger.debug("OpenHands egress session cleanup failed: %s", exc)
             try:
                 self.supervisor.record_event(
                     mission_id, assignment_id, assignment_id,
