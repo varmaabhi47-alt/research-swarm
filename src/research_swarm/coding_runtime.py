@@ -30,7 +30,6 @@ def create_coding_agent() -> Any:
         raise RuntimeError("OPENHANDS_API_KEY and OPENHANDS_MODEL are required")
 
     try:
-        from pydantic import SecretStr
         from openhands.sdk import LLM, Agent
         from openhands.sdk.tool import Tool
         from openhands.tools.file_editor import FileEditorTool
