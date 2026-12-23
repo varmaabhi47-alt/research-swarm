@@ -16,6 +16,7 @@ from research_swarm.runtime_policy import validate_browser_url
 from research_swarm.runtime_supervisor import DockerWorkerSupervisor, WorkerSpec
 
 _SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+logger = logging.getLogger(__name__)
 
 
 def _event_text(event: Any) -> str:
@@ -261,8 +262,8 @@ class DockerAssignmentDispatcher:
             if conversation is not None:
                 try:
                     conversation.close()
-                except Exception:
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("OpenHands conversation close failed: %s", exc)
             EgressGateway._remove_host_firewall(bridge_interface, subnet)
             try:
                 network.remove()
