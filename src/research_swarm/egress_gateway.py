@@ -182,7 +182,7 @@ via off
                     details = gateway.logs(stdout=True, stderr=True, tail=80).decode(
                         "utf-8", errors="replace"
                     )[-4000:]
-                except Exception:
+                except (OSError, RuntimeError, AttributeError):
                     details = "Container logs unavailable"
                 state = gateway.attrs.get("State", {})
                 raise RuntimeError(
