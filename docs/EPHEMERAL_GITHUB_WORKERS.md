@@ -8,8 +8,9 @@ This is not a permanent Docker host and does not promise always-on agents.
 1. The dashboard/API or an approved producer writes a mission to Cloudflare D1.
 2. The scheduled workflow polls every five minutes; a user can also start a run
    from Actions -> On-demand mission worker -> Run workflow.
-3. GitHub allocates a fresh Ubuntu runner. The workflow installs the Python 3.11
-   coordinator, validates its required secrets without printing them, and runs
+3. GitHub allocates a fresh Ubuntu runner. The workflow installs the Python 3.12
+   coordinator (the OpenHands SDK requires Python 3.12+), validates its required
+   secrets without printing them, and runs
    at most one mission by default (manual dispatch can select up to three).
 4. The worker claims a D1 lease, renews it while the NVIDIA/LangGraph mission
    runs, and writes checkpoints and final status to D1.
@@ -42,19 +43,27 @@ GitHub write token.
   compute service. Monitor usage and never enable billing/paid upgrades as an
   automatic fallback.
 
-## What this first phase runs
+## What the worker runs
 
-The ephemeral runner executes the existing LangGraph/NVIDIA mission graph and
-persists state through D1. It is the queue consumer/coordinator, not yet a full
-per-specialist OpenHands/Browser Use Docker dispatch path. GitHub-hosted runners
-have Docker available for bounded jobs, but this workflow does not yet start
-the separate OpenHands and Browser Use images for each graph assignment.
+The ephemeral runner executes the LangGraph/NVIDIA mission graph and persists
+state through D1. In isolated mode, every planned assignment is dispatched to
+its own disposable OpenHands Agent Server workspace or Browser Use container.
+The planner must provide browser start URLs and explicit domain allowlists;
+missing runtime metadata is rejected rather than silently executed locally.
 
-The next phase is to add an assignment dispatcher that launches a pinned,
-disposable coding container or a separate browser container, returns only
-structured results/diffs, and records activity events in D1. Browser workers
-must use an actual egress-filtered network; Browser Use domain allowlists alone
-are not a firewall. Coding workers get no network by default.
+The coordinator's outbound traffic is restricted by per-UID host firewall rules
+to a loopback-only Squid proxy. The proxy permits only the configured NVIDIA
+model endpoint and Cloudflare's D1 API. Browser and OpenHands workers use
+separate internal Docker networks and per-assignment Squid gateways. Coding
+workers cannot directly reach the Internet; their proxy permits only the
+configured model endpoint. Browser workers can reach only their explicit
+domain allowlist and the model endpoint. If firewall tooling or Docker network
+isolation is unavailable, isolated mode fails closed.
+
+The supervisor streams Browser Use progress and OpenHands Conversation callback
+events into lease-fenced D1 mission events. Worker containers and network
+resources are removed after each assignment; orphaned resources are reconciled
+against the current D1 lease on worker startup.
 
 ## Live activity and dashboard
 
