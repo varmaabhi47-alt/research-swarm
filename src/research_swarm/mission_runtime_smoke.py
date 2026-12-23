@@ -11,7 +11,7 @@ def main() -> None:
     mission_id = f"runtime-smoke-{suffix}"
     store = MissionStore()
     store.create_mission(mission_id, {"kind": "smoke"})
-    claim = store.claim_mission(mission_id, f"worker-{suffix}", lease_seconds=90)
+    store.claim_mission(mission_id, f"worker-{suffix}", lease_seconds=90)
     action = {"kind": "publish", "target": "smoke-only", "nonce": suffix}
     approval_key = f"approval-{suffix}"
     store.request_approval(mission_id, f"approval-id-{suffix}", approval_key, action)
