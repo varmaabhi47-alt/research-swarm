@@ -4,6 +4,8 @@ from __future__ import annotations
 import base64
 import os
 
+import docker as docker_sdk
+
 import pytest
 
 from research_swarm.assignment_dispatcher import _openhands_workspace
@@ -31,6 +33,13 @@ def test_openhands_workspace_has_model_only_egress_and_hardened_container(tmp_pa
     workspace_path.mkdir()
     workspace_path.chmod(0o777)
     workspace = None
+    # Keep a failed Agent Server container long enough to expose its startup logs.
+    from openhands.workspace.docker import workspace as docker_workspace_module
+    original_run_docker = docker_workspace_module._run_docker
+    def keep_failed_container(command, process_env):
+        command = [part for part in command if part != "--rm"]
+        return original_run_docker(command, process_env)
+    docker_workspace_module._run_docker = keep_failed_container
     try:
         workspace = _openhands_workspace(
             image, session.network.name, workspace_path, "http://egress-proxy:3128"
@@ -87,7 +96,14 @@ if not (direct_blocked and allowed_status == 200 and disallowed_blocked and priv
             assert '"disallowed_blocked": true' in executed.stdout
             assert '"private_ip_blocked": true' in executed.stdout
     finally:
+        docker_workspace_module._run_docker = original_run_docker
         if workspace is not None:
             workspace.cleanup()
+        # Also remove a container whose DockerWorkspace constructor failed health checks.
+        for orphan in client.containers.list(all=True, filters={"name": "agent-server-"}):
+            try:
+                orphan.remove(force=True, v=True)
+            except docker_sdk.errors.DockerException:
+                pass
         session.close()
         client.close()
