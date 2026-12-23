@@ -8,6 +8,7 @@ the supplied idempotency key.
 from __future__ import annotations
 
 import json
+import secrets
 import time
 from typing import Any
 
@@ -56,56 +57,57 @@ class MissionStore:
         if not worker_id or lease_seconds <= 0:
             raise ValueError("worker_id and a positive lease_seconds are required")
         timestamp = self._now(now)
+        lease_token = secrets.token_urlsafe(32)
         rows = self.db._query(
-            "UPDATE swarm_missions SET status='running', lease_owner=?, "
+            "UPDATE swarm_missions SET status='running', lease_owner=?, lease_token=?, "
             "lease_expires_at=?, version=version+1, updated_at=? "
             "WHERE mission_id=(SELECT mission_id FROM swarm_missions "
             "WHERE status='queued' OR (status='running' AND lease_expires_at<=?) "
             "ORDER BY created_at, mission_id LIMIT 1) "
             "AND (status='queued' OR (status='running' AND lease_expires_at<=?)) "
             "RETURNING *",
-            (worker_id, timestamp + lease_seconds, timestamp, timestamp, timestamp),
+            (worker_id, lease_token, timestamp + lease_seconds, timestamp, timestamp, timestamp),
         )
         return rows[0] if rows else None
 
-    def renew_lease(self, mission_id: str, worker_id: str, *,
+    def renew_lease(self, mission_id: str, worker_id: str, lease_token: str, *,
                     lease_seconds: int = 60, now: int | None = None) -> dict[str, Any]:
         if lease_seconds <= 0:
             raise ValueError("lease_seconds must be positive")
         timestamp = self._now(now)
         rows = self.db._query(
             "UPDATE swarm_missions SET lease_expires_at=?, version=version+1, updated_at=? "
-            "WHERE mission_id=? AND status='running' AND lease_owner=? "
+            "WHERE mission_id=? AND status='running' AND lease_owner=? AND lease_token=? "
             "AND lease_expires_at>? RETURNING *",
-            (timestamp + lease_seconds, timestamp, mission_id, worker_id, timestamp),
+            (timestamp + lease_seconds, timestamp, mission_id, worker_id, lease_token, timestamp),
         )
         if not rows:
             raise MissionConflict("Lease is expired, missing, or owned by another worker.")
         return rows[0]
 
-    def finish_mission(self, mission_id: str, worker_id: str, result: dict[str, Any], *,
+    def finish_mission(self, mission_id: str, worker_id: str, lease_token: str, result: dict[str, Any], *,
                        now: int | None = None) -> dict[str, Any]:
         timestamp = self._now(now)
         rows = self.db._query(
             "UPDATE swarm_missions SET status='completed', result_json=?, "
-            "lease_owner=NULL, lease_expires_at=NULL, version=version+1, updated_at=? "
-            "WHERE mission_id=? AND status='running' AND lease_owner=? "
+            "lease_owner=NULL, lease_token=NULL, lease_expires_at=NULL, version=version+1, updated_at=? "
+            "WHERE mission_id=? AND status='running' AND lease_owner=? AND lease_token=? "
             "AND lease_expires_at>? RETURNING *",
-            (json.dumps(result, separators=(",", ":")), timestamp, mission_id, worker_id, timestamp),
+            (json.dumps(result, separators=(",", ":")), timestamp, mission_id, worker_id, lease_token, timestamp),
         )
         if not rows:
             raise MissionConflict("Cannot complete mission without the current live lease.")
         return rows[0]
 
-    def fail_mission(self, mission_id: str, worker_id: str, error: str, *,
+    def fail_mission(self, mission_id: str, worker_id: str, lease_token: str, error: str, *,
                      now: int | None = None) -> dict[str, Any]:
         timestamp = self._now(now)
         rows = self.db._query(
-            "UPDATE swarm_missions SET status='failed', error=?, lease_owner=NULL, "
+            "UPDATE swarm_missions SET status='failed', error=?, lease_owner=NULL, lease_token=NULL, "
             "lease_expires_at=NULL, version=version+1, updated_at=? "
-            "WHERE mission_id=? AND status='running' AND lease_owner=? "
+            "WHERE mission_id=? AND status='running' AND lease_owner=? AND lease_token=? "
             "AND lease_expires_at>? RETURNING *",
-            (error[:4000], timestamp, mission_id, worker_id, timestamp),
+            (error[:4000], timestamp, mission_id, worker_id, lease_token, timestamp),
         )
         if not rows:
             raise MissionConflict("Cannot fail mission without the current live lease.")
