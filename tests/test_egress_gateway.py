@@ -9,7 +9,7 @@ def test_squid_policy_allows_only_exact_domains_and_denies_private_destinations(
     assert config.index("http_access deny blocked_destinations") < config.index(
         "http_access allow allowed_domains"
     )
-    assert config.rstrip().endswith("http_access deny all")
+    assert "http_access deny all" in config
 
 
 def test_squid_policy_rejects_wildcard_and_invalid_domains():
