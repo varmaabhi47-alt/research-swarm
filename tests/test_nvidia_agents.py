@@ -29,11 +29,11 @@ class Responses:
 class FakeChatModel:
     def __init__(self, responses):
         self.responses = responses
-        self.schemas = []
+        self.bound_schemas = []
 
-    def with_structured_output(self, schema):
-        self.schemas.append(schema)
-        return FakeStructuredModel(schema, self.responses)
+    def bind(self, **kwargs):
+        self.bound_schemas.append(kwargs)
+        return FakeStructuredModel(kwargs["guided_json"], self.responses)
 
 
 def test_nvidia_graph_uses_role_specific_structured_schemas():
@@ -55,8 +55,9 @@ def test_nvidia_graph_uses_role_specific_structured_schemas():
     )
     result = graph.invoke("nvidia-1", "Review a scientific claim")
     assert result["status"] == "completed"
-    assert len(model.schemas) == 3
-    assert model.schemas[0]["properties"]["assignments"]["items"]["properties"]["specialist"]["enum"] == [
+    assert len(model.bound_schemas) == 3
+    assert all(set(binding) == {"guided_json"} for binding in model.bound_schemas)
+    assert model.bound_schemas[0]["guided_json"]["properties"]["assignments"]["items"]["properties"]["specialist"]["enum"] == [
         "research", "critic"
     ]
     assert result["result"]["confidence"] == "high"
@@ -141,3 +142,35 @@ def test_deep_agents_can_be_wired_into_mission_specialist_execution(monkeypatch)
     assert len(created) == 1
     assert len(factory_calls) == 1
     assert [tool.name for tool in factory_calls[0]["tools"]] == ["fetch_public_page"]
+
+
+
+def test_structured_json_runnable_parses_and_validates_top_level_guided_json():
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}},
+              "required": ["answer"], "additionalProperties": False}
+
+    class Bound:
+        def invoke(self, prompt):
+            return type("Message", (), {"content": '{"answer":"ok"}'})()
+
+    runnable = nvidia_agents._StructuredJsonRunnable(Bound(), schema)
+    assert runnable.invoke("test") == {"answer": "ok"}
+
+
+def test_structured_json_runnable_rejects_malformed_or_out_of_schema_json():
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}},
+              "required": ["answer"], "additionalProperties": False}
+
+    class Bound:
+        def __init__(self, content):
+            self.content = content
+
+        def invoke(self, prompt):
+            return type("Message", (), {"content": self.content})()
+
+    with pytest.raises(ValueError, match="invalid JSON"):
+        nvidia_agents._StructuredJsonRunnable(Bound("not-json"), schema).invoke("test")
+    with pytest.raises(ValueError, match="missing required"):
+        nvidia_agents._StructuredJsonRunnable(Bound('{"other":"x"}'), schema).invoke("test")
+    with pytest.raises(ValueError, match="outside the schema"):
+        nvidia_agents._StructuredJsonRunnable(Bound('{"answer":"ok","extra":1}'), schema).invoke("test")

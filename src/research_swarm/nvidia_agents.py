@@ -75,6 +75,48 @@ SYNTHESIS_SCHEMA: dict[str, Any] = {
 }
 
 
+class _StructuredJsonRunnable:
+    """Bind NVIDIA hosted guided_json at the request top level and validate locally."""
+
+    def __init__(self, runnable: Any, schema: dict[str, Any]) -> None:
+        self._runnable = runnable
+        self._schema = schema
+
+    def invoke(self, prompt: str) -> dict[str, Any]:
+        response = self._runnable.invoke(prompt)
+        content = getattr(response, "content", response)
+        if isinstance(content, list):
+            content = "".join(
+                block.get("text", "") for block in content if isinstance(block, dict)
+            )
+        if isinstance(content, dict):
+            parsed = content
+        elif isinstance(content, str):
+            try:
+                parsed = json.loads(content)
+            except json.JSONDecodeError as exc:
+                raise ValueError("NVIDIA returned invalid JSON for the requested schema.") from exc
+        else:
+            raise TypeError("NVIDIA returned no textual structured response.")
+
+        if not isinstance(parsed, dict):
+            raise TypeError("NVIDIA structured response must be a JSON object.")
+        required = self._schema.get("required", [])
+        properties = self._schema.get("properties", {})
+        if any(key not in parsed for key in required):
+            raise ValueError("NVIDIA JSON response is missing required schema fields.")
+        if self._schema.get("additionalProperties") is False and set(parsed) - set(properties):
+            raise ValueError("NVIDIA JSON response contains fields outside the schema.")
+        return parsed
+
+
+def _structured_json_runnable(chat: Any, schema: dict[str, Any]) -> _StructuredJsonRunnable:
+    """Use top-level guided_json instead of the incompatible nvext wrapper."""
+    bind = getattr(chat, "bind", None)
+    if not callable(bind):
+        raise TypeError("NVIDIA chat model must support bind() for guided_json output.")
+    return _StructuredJsonRunnable(bind(guided_json=schema), schema)
+
 def _deep_agent_report(agent: Any, prompt: str) -> dict[str, Any]:
     """Invoke a Deep Agent and fail closed unless its final message is valid JSON."""
     result = agent.invoke({"messages": [{"role": "user", "content": prompt}]})
@@ -128,14 +170,15 @@ def create_nvidia_mission_graph(
         raise ValueError("max_assignments must be between 1 and 32.")
 
     chat = model if model is not None else create_nvidia_chat_model()
-    planner_llm = chat.with_structured_output(
+    planner_llm = _structured_json_runnable(
+        chat,
         _assignment_schema(
             names, max_assignments,
             ["openhands", "browser_use"] if assignment_dispatcher else ["local"],
-        )
+        ),
     )
-    specialist_llm = chat.with_structured_output(SPECIALIST_RESULT_SCHEMA)
-    synthesis_llm = chat.with_structured_output(SYNTHESIS_SCHEMA)
+    specialist_llm = _structured_json_runnable(chat, SPECIALIST_RESULT_SCHEMA)
+    synthesis_llm = _structured_json_runnable(chat, SYNTHESIS_SCHEMA)
 
     def planner(task: str) -> list[dict[str, str]]:
         response = planner_llm.invoke(
