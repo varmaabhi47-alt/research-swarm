@@ -78,7 +78,7 @@ class MissionGraph:
         if len(plan) > self._max_assignments:
             raise ValueError("Planner exceeded the assignment limit.")
 
-        validated: list[dict[str, str]] = []
+        validated: list[dict[str, Any]] = []
         for item in plan:
             if not isinstance(item, dict):
                 raise TypeError("Each assignment must be an object.")
@@ -107,7 +107,12 @@ class MissionGraph:
             if runtime == "browser_use":
                 start_url = item.get("start_url")
                 domains = item.get("allowed_domains")
-                if not isinstance(start_url, str) or not isinstance(domains, list) or not domains:
+                if (
+                    not isinstance(start_url, str)
+                    or not isinstance(domains, list)
+                    or not domains
+                    or any(not isinstance(domain, str) or not domain.strip() for domain in domains)
+                ):
                     raise ValueError("Browser assignments require start_url and allowed_domains")
                 validated_item["start_url"] = start_url
                 validated_item["allowed_domains"] = domains
@@ -120,7 +125,9 @@ class MissionGraph:
         for index, assignment in enumerate(state["plan"]):
             specialist_name = assignment["specialist"]
             try:
-                assignment_id = hashlib.sha256(f"{state['mission_id']}:{index}".encode()).hexdigest()[:32]
+                assignment_id = hashlib.sha256(
+                    f"{state['mission_id']}:{index}".encode()
+                ).hexdigest()[:32]
                 if self._assignment_dispatcher is not None:
                     result = self._assignment_dispatcher(
                         state["mission_id"],
