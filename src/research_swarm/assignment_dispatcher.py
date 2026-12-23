@@ -121,6 +121,9 @@ class DockerAssignmentDispatcher:
             labels={
                 "research-swarm.managed": "true",
                 "research-swarm.assignment": assignment_id,
+                "research-swarm.mission": mission_id,
+                "research-swarm.lease-owner": self._active_lease[1],
+                "research-swarm.lease-token-sha256": __import__("hashlib").sha256(self._active_lease[2].encode()).hexdigest(),
                 "research-swarm.kind": "openhands-network",
             },
         )
@@ -236,8 +239,12 @@ class DockerAssignmentDispatcher:
         model_base = os.getenv("OPENHANDS_BASE_URL") or os.getenv("NVIDIA_BASE_URL")
         model_host = urlsplit(model_base).hostname if model_base else "api.openai.com"
         proxy_domains = tuple(dict.fromkeys((*allowed_domains, model_host)))
+        lease = self._active_lease
+        if lease is None:
+            raise RuntimeError("Browser worker has no active mission lease")
         session = EgressGateway(self.supervisor._docker(), self.squid_image).open(
-            assignment_id, proxy_domains
+            assignment_id, proxy_domains,
+            mission_id=mission_id, lease_owner=lease[1], lease_token=lease[2],
         )
         container = None
         stop_events = threading.Event()
