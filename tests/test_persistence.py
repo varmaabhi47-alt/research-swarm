@@ -1,3 +1,5 @@
+import sqlite3
+
 import pytest
 
 from research_swarm.persistence import D1CheckpointSaver, _settings
