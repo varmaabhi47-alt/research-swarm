@@ -111,8 +111,9 @@ def test_worker_rejects_invalid_mission_payload():
         result = MissionWorker(
             store=store, graph=FakeGraph(), worker_id="worker-a"
         ).run_once()
-        assert result["status"] == "failed"
-        assert "non-empty 'task'" in result["error"]
+        assert result is None
+        assert store.get_mission("m1")["status"] == "failed"
+        assert "Quarantined" in store.get_mission("m1")["error"]
     finally:
         connection.close()
 
@@ -245,11 +246,11 @@ def test_worker_quarantines_bad_queue_entries_and_processes_next_valid_mission()
 def test_worker_quarantines_expired_malformed_running_mission():
     store, connection = build_store()
     try:
-        store.create_mission("expired-poison", {"kind": "smoke"})
+        store.create_mission("expired-poison", {"task": "temporary valid task"})
         store.claim_mission("expired-poison", "old-worker", lease_seconds=1)
         store.db._query(
-            "UPDATE swarm_missions SET lease_expires_at=0 WHERE mission_id=?",
-            ("expired-poison",),
+            "UPDATE swarm_missions SET input_json=?, lease_expires_at=0 WHERE mission_id=?",
+            ('{"kind":"smoke"}', "expired-poison"),
         )
         store.create_mission("valid-next", {"task": "valid"})
         result = MissionWorker(
