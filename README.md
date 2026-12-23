@@ -19,7 +19,7 @@ The repository includes a checkpointed LangGraph mission graph, NVIDIA structure
 
 ## Scope
 
-- General research, coding assistance, automation and open-source discovery.
+- General-purpose specialist ecosystem: research, coding, testing, web research, data analysis, open-source discovery, defensive security, finance research, automation, architecture, critique and creative simulation. See [Specialist ecosystem](docs/SPECIALISTS.md).
 - Defensive security, CTFs and explicitly authorized testing only.
 - Financial research, quantitative analysis and backtesting; no live trading or movement of money.
 - Central mission coordination with specialist collaboration.
