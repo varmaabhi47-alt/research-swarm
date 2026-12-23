@@ -10,6 +10,8 @@ import time
 from typing import Any
 
 from research_swarm.mission_runtime import MissionStore
+from research_swarm.assignment_dispatcher import DockerAssignmentDispatcher
+from research_swarm.runtime_supervisor import DockerWorkerSupervisor
 from research_swarm.mission_worker import MissionWorker
 from research_swarm.nvidia_agents import create_nvidia_mission_graph
 from research_swarm.persistence import D1CheckpointSaver
@@ -20,12 +22,44 @@ def build_worker() -> MissionWorker:
     """Construct the coordinator using only D1 and the configured NVIDIA API."""
     saver = D1CheckpointSaver()
     store = MissionStore(saver)
+    mode = os.getenv("RS_WORKER_MODE", "local").strip().lower()
+    if mode not in {"local", "isolated"}:
+        raise ValueError("RS_WORKER_MODE must be 'local' or 'isolated'")
+    dispatcher = None
+    if mode == "isolated":
+        required = {
+            "RS_BROWSER_WORKER_IMAGE": os.getenv("RS_BROWSER_WORKER_IMAGE"),
+            "RS_SQUID_IMAGE": os.getenv("RS_SQUID_IMAGE"),
+            "OPENHANDS_AGENT_SERVER_IMAGE": os.getenv("OPENHANDS_AGENT_SERVER_IMAGE"),
+        }
+        missing = [key for key, value in required.items() if not value]
+        if missing:
+            raise RuntimeError(
+                "Isolated worker mode is missing pinned image settings: " + ", ".join(missing)
+            )
+        try:
+            import docker
+        except ImportError as exc:
+            raise RuntimeError("Install the runtime-supervisor extra for isolated mode") from exc
+        client = docker.from_env()
+        client.ping()
+        supervisor = DockerWorkerSupervisor(store=store, docker_client=client)
+        dispatcher = DockerAssignmentDispatcher(
+            supervisor=supervisor,
+            browser_image=required["RS_BROWSER_WORKER_IMAGE"],
+            squid_image=required["RS_SQUID_IMAGE"],
+            openhands_server_image=required["OPENHANDS_AGENT_SERVER_IMAGE"],
+            workspace_root=os.getenv(
+                "RS_WORKSPACE_ROOT", "/tmp/research-swarm-workspaces"
+            ),
+        )
     graph = create_nvidia_mission_graph(
         specialist_names=list(SPECIALISTS),
         checkpointer=saver,
         max_assignments=8,
         max_task_chars=12_000,
         use_deep_agents=False,
+        assignment_dispatcher=dispatcher,
     )
     worker_id = (
         f"gha-{os.getenv('GITHUB_RUN_ID', 'local')}-"
