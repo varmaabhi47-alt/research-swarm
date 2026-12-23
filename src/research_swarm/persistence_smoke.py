@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-from typing_extensions import TypedDict
-
 from langgraph.graph import END, START, StateGraph
+from typing_extensions import TypedDict
 
 from research_swarm.persistence import D1CheckpointSaver
 
