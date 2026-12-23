@@ -5,9 +5,8 @@ runtime environment or a secret manager. Model construction does not make a
 network request; inference occurs only when the returned model is invoked.
 """
 
-from dataclasses import dataclass
-
 import os
+from dataclasses import dataclass
 
 
 DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
