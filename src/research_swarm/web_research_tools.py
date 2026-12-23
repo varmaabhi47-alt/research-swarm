@@ -67,42 +67,42 @@ def fetch_public_page(url: str) -> dict[str, str | int]:
             ) as client,
             client.stream("GET", current_url) as response,
         ):
-                if response.status_code in {301, 302, 303, 307, 308}:
-                    location = response.headers.get("location")
-                    if not location or redirect_count >= _MAX_REDIRECTS:
-                        raise ValueError("Redirect limit reached or redirect target missing.")
-                    current_url = urljoin(current_url, location)
-                    continue
-                response.raise_for_status()
-                content_type = response.headers.get("content-type", "").lower()
-                if not any(kind in content_type for kind in ("text/html", "text/plain", "application/xhtml")):
-                    raise ValueError("Only HTML and plain-text pages are supported.")
-                chunks: list[bytes] = []
-                size = 0
-                for chunk in response.iter_bytes():
-                    size += len(chunk)
-                    if size > _MAX_BYTES:
-                        raise ValueError("Page exceeds the 2 MiB response limit.")
-                    chunks.append(chunk)
-                raw = b"".join(chunks)
-                encoding = response.encoding or "utf-8"
-                html = raw.decode(encoding, errors="replace")
-                if "text/plain" in content_type:
-                    extracted = html
-                else:
-                    extracted = trafilatura.extract(
-                        html,
-                        url=current_url,
-                        include_comments=False,
-                        include_tables=True,
-                        favor_precision=True,
-                    ) or ""
-                if not extracted.strip():
-                    raise ValueError("No readable page text could be extracted.")
-                return {
-                    "url": current_url,
-                    "status_code": response.status_code,
-                    "text": extracted[:_MAX_TEXT_CHARS],
-                    "truncated": int(len(extracted) > _MAX_TEXT_CHARS),
-                }
+            if response.status_code in {301, 302, 303, 307, 308}:
+                location = response.headers.get("location")
+                if not location or redirect_count >= _MAX_REDIRECTS:
+                    raise ValueError("Redirect limit reached or redirect target missing.")
+                current_url = urljoin(current_url, location)
+                continue
+            response.raise_for_status()
+            content_type = response.headers.get("content-type", "").lower()
+            if not any(kind in content_type for kind in ("text/html", "text/plain", "application/xhtml")):
+                raise ValueError("Only HTML and plain-text pages are supported.")
+            chunks: list[bytes] = []
+            size = 0
+            for chunk in response.iter_bytes():
+                size += len(chunk)
+                if size > _MAX_BYTES:
+                    raise ValueError("Page exceeds the 2 MiB response limit.")
+                chunks.append(chunk)
+            raw = b"".join(chunks)
+            encoding = response.encoding or "utf-8"
+            html = raw.decode(encoding, errors="replace")
+            if "text/plain" in content_type:
+                extracted = html
+            else:
+                extracted = trafilatura.extract(
+                    html,
+                    url=current_url,
+                    include_comments=False,
+                    include_tables=True,
+                    favor_precision=True,
+                ) or ""
+            if not extracted.strip():
+                raise ValueError("No readable page text could be extracted.")
+            return {
+                "url": current_url,
+                "status_code": response.status_code,
+                "text": extracted[:_MAX_TEXT_CHARS],
+                "truncated": int(len(extracted) > _MAX_TEXT_CHARS),
+            }
     raise ValueError("Redirect limit reached.")
