@@ -1,26 +1,28 @@
-"""Separate opt-in Browser Use worker; never shares a coding workspace.
-
-Browser domain restrictions are navigation guards, not network isolation.
-Deploy this worker in its own disposable container with an outbound firewall
-that permits only the mission's approved domains and required DNS.
-"""
+"""Browser Use worker with Chromium launched through the enforced Squid proxy."""
 from __future__ import annotations
 
 import json
 import logging
 import os
+import socket
+import time
 from collections.abc import Callable
 from typing import Any
 
 from research_swarm.runtime_policy import browser_grant, validate_browser_url
 
 
-def create_browser_agent(task: str, start_url: str, allowed_domains: tuple[str, ...]) -> Any:
-    """Run one bounded local Chromium browser task on an isolated worker."""
+def create_browser_agent(
+    task: str, start_url: str, allowed_domains: tuple[str, ...]
+) -> tuple[Any, Any, Any]:
+    """Create Browser Use agent plus the Playwright-owned proxied Chromium process."""
     if not task.strip() or len(task) > 8000:
         raise ValueError("Browser task must contain 1-8000 non-whitespace characters")
     grant = browser_grant(allowed_domains)
     validate_browser_url(start_url, grant.allowed_domains)
+    proxy_url = os.getenv("RS_EGRESS_PROXY")
+    if proxy_url != "http://egress-proxy:3128":
+        raise RuntimeError("Browser Use requires the enforced per-assignment Squid proxy")
 
     api_key = os.getenv("OPENHANDS_API_KEY") or os.getenv("NVIDIA_API_KEY")
     model = (
@@ -34,30 +36,52 @@ def create_browser_agent(task: str, start_url: str, allowed_domains: tuple[str, 
         or "https://integrate.api.nvidia.com/v1"
     )
     if not api_key or not model:
-        raise RuntimeError("OPENHANDS_API_KEY and OPENHANDS_MODEL are required")
+        raise RuntimeError("NVIDIA/OpenHands model credentials are required")
 
     try:
         from browser_use import Agent, Browser, ChatOpenAI
+        from playwright.sync_api import sync_playwright
     except ImportError as exc:
         raise RuntimeError(
-            "Install the pinned browser worker dependencies in the separate browser image."
+            "Install the pinned Browser Use and Playwright dependencies in the browser image."
         ) from exc
 
-    llm_options: dict[str, Any] = {"model": model, "api_key": api_key}
-    if base_url:
-        llm_options["base_url"] = base_url
-    llm = ChatOpenAI(**llm_options)
-    browser = Browser(
-        "chromium",
-        headless=True,
-        allowed_domains=list(grant.allowed_domains),
-        block_ip_addresses=True,
-    )
-    return Agent(
-        task=f"Start at {start_url}. {task}",
-        llm=llm,
-        browser=browser,
-    )
+    llm = ChatOpenAI(model=model, api_key=api_key, base_url=base_url)
+    playwright = sync_playwright().start()
+    chromium = None
+    try:
+        # Browser Use 1.0 local Chromium has no proxy setting. Playwright owns
+        # the browser process and applies the proxy; Browser Use attaches via CDP.
+        chromium = playwright.chromium.launch(
+            headless=True,
+            proxy={"server": proxy_url},
+            args=["--remote-debugging-port=9222", "--remote-allow-origins=*"],
+        )
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                with socket.create_connection(("127.0.0.1", 9222), timeout=0.25):
+                    break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            raise RuntimeError("Chromium CDP endpoint did not become ready")
+        browser = Browser(
+            cdp_url="http://127.0.0.1:9222",
+            allowed_domains=list(grant.allowed_domains),
+            block_ip_addresses=True,
+        )
+        agent = Agent(
+            task=f"Start at {start_url}. {task}",
+            llm=llm,
+            browser=browser,
+        )
+        return agent, chromium, playwright
+    except Exception:
+        if chromium is not None:
+            chromium.close()
+        playwright.stop()
+        raise
 
 
 class _ProgressHandler(logging.Handler):
@@ -85,8 +109,8 @@ def run_browser_task(
     *,
     event_callback: Callable[[dict[str, Any]], None] | None = None,
 ) -> str:
-    """Execute one browser task and forward Browser Use 1.0 progress events."""
-    agent = create_browser_agent(task, start_url, allowed_domains)
+    """Execute one browser task and forward Browser Use lifecycle progress."""
+    agent, chromium, playwright = create_browser_agent(task, start_url, allowed_domains)
     logger = logging.getLogger("browser_use")
     callback = event_callback or (
         lambda event: print("RESEARCH_SWARM_EVENT:" + json.dumps(event), flush=True)
@@ -97,10 +121,21 @@ def run_browser_task(
     logger.setLevel(min(previous_level, logging.INFO) if previous_level else logging.INFO)
     try:
         result = agent.run_sync(max_steps=20, timeout=300)
-        if not result.success:
-            raise RuntimeError("Browser task did not complete successfully")
-        return str(result.final_result())
+        if result.status != "completed" or result.success is not True:
+            raise RuntimeError(
+                f"Browser task did not complete successfully: {result.status}"
+            )
+        final = result.final_result()
+        if not isinstance(final, str) or not final.strip():
+            raise RuntimeError("Browser Use returned no final result")
+        return final
     finally:
         logger.removeHandler(handler)
         logger.setLevel(previous_level)
-        agent.close_sync()
+        try:
+            agent.close_sync()
+        finally:
+            try:
+                chromium.close()
+            finally:
+                playwright.stop()
