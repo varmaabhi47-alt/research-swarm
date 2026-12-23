@@ -50,32 +50,7 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
     docker_module = importlib.import_module("openhands.workspace.docker.workspace")
     original_run_docker = docker_module._run_docker
 
-    def secure_run_docker(command, process_env):
-        command = list(command)
-        if command[:2] == ["docker", "run"]:
-            image_index = command.index(server_image)
-            command[image_index:image_index] = [
-                "--cap-drop=ALL",
-                "--security-opt=no-new-privileges:true",
-                "--pids-limit=256",
-                "--memory=2g",
-                "--cpus=2",
-            ]
-        env = dict(process_env)
-        env.update({
-            "HTTP_PROXY": proxy_url,
-            "HTTPS_PROXY": proxy_url,
-            "http_proxy": proxy_url,
-            "https_proxy": proxy_url,
-            "NO_PROXY": "localhost,127.0.0.1,::1",
-            "no_proxy": "localhost,127.0.0.1,::1",
-        })
-        return original_run_docker(command, env)
-
-    docker_module._run_docker = secure_run_docker
-    # Keep the coordinator's localhost health check off any inherited proxy,
-    # while giving the container the assignment's explicit egress proxy.
-    proxy_env = {
+    proxy_values = {
         "HTTP_PROXY": proxy_url,
         "HTTPS_PROXY": proxy_url,
         "http_proxy": proxy_url,
@@ -83,10 +58,36 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
         "NO_PROXY": "localhost,127.0.0.1,::1",
         "no_proxy": "localhost,127.0.0.1,::1",
     }
+    proxy_keys = (*proxy_values, "ALL_PROXY", "all_proxy")
     original_env: dict[str, str | None] = {
-        key: os.environ.get(key) for key in proxy_env
+        key: os.environ.get(key) for key in proxy_keys
     }
-    os.environ.update(proxy_env)
+
+    def secure_run_docker(command, process_env):
+        command = list(command)
+        if command[:2] == ["docker", "run"]:
+            image_index = command.index(server_image)
+            security_and_proxy_flags = [
+                "--cap-drop=ALL",
+                "--security-opt=no-new-privileges:true",
+                "--pids-limit=256",
+                "--memory=2g",
+                "--cpus=2",
+            ]
+            for key, value in proxy_values.items():
+                security_and_proxy_flags.extend(["-e", f"{key}={value}"])
+            command[image_index:image_index] = security_and_proxy_flags
+        # The coordinator's /health and session-auth probes must connect
+        # directly to the loopback-published port, never through an inherited
+        # proxy. Proxy settings are injected only into the worker container.
+        env = dict(process_env)
+        for key in proxy_keys:
+            env.pop(key, None)
+        return original_run_docker(command, env)
+
+    docker_module._run_docker = secure_run_docker
+    for key in proxy_keys:
+        os.environ.pop(key, None)
 
     # Pass the session key explicitly: the SDK uses this exact value both in
     # its authenticated client and in the Agent Server container environment.
@@ -102,7 +103,7 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
             api_key=session_api_key,
             network=network,
             volumes=[f"{workspace_path}:/workspace"],
-            forward_env=["DEBUG", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"],
+            forward_env=["DEBUG"],
             detach_logs=False,
         )
     finally:
