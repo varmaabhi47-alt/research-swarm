@@ -83,8 +83,15 @@ class MissionWorker:
                 if checkpointer is not None and hasattr(checkpointer, "lease_context")
                 else nullcontext()
             )
-            with lease_context:
-                result = self.graph.invoke(mission_id, task)
+            dispatcher = getattr(self.graph, "_assignment_dispatcher", None)
+            if dispatcher is not None and hasattr(dispatcher, "bind_lease"):
+                dispatcher.bind_lease(mission_id, self.worker_id, lease_token)
+            try:
+                with lease_context:
+                    result = self.graph.invoke(mission_id, task)
+            finally:
+                if dispatcher is not None and hasattr(dispatcher, "unbind_lease"):
+                    dispatcher.unbind_lease()
             if lost_lease.is_set():
                 raise MissionConflict("Lease was lost during graph execution; result not committed.")
             if result.get("status") != "completed":

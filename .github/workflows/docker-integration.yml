@@ -1,0 +1,51 @@
+name: Docker runtime integration
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: ["feat/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-runtime-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docker-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install supervisor and test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,runtime-supervisor]"
+      - name: Pull and pin the integration image by registry digest
+        run: |
+          docker pull python:3.12-slim
+          IMAGE="$(docker image inspect python:3.12-slim --format '{{index .RepoDigests 0}}')"
+          test -n "$IMAGE"
+          echo "RS_DOCKER_TEST_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker pull ubuntu/squid:latest
+          SQUID_IMAGE="$(docker image inspect ubuntu/squid:latest --format '{{index .RepoDigests 0}}')"
+          test -n "$SQUID_IMAGE"
+          echo "RS_SQUID_TEST_IMAGE=$SQUID_IMAGE" >> "$GITHUB_ENV"
+      - name: Build and smoke-test the isolated Browser Use worker image
+        run: |
+          docker build -f Dockerfile.browser-worker -t research-swarm-browser-worker:ci .
+          docker run --rm --entrypoint python research-swarm-browser-worker:ci -c "from browser_use import Agent, Browser, ChatOpenAI; import playwright; import research_swarm.worker_entrypoint"
+          BROWSER_IMAGE="$(docker image inspect research-swarm-browser-worker:ci --format '{{.Id}}')"
+          test -n "$BROWSER_IMAGE"
+          echo "RS_BROWSER_WORKER_IMAGE=$BROWSER_IMAGE" >> "$GITHUB_ENV"
+      - name: Run real Docker lifecycle and egress integration tests
+        run: pytest -q tests/test_runtime_supervisor_docker.py tests/test_egress_gateway_docker.py tests/test_browser_worker_egress_docker.py

@@ -55,3 +55,77 @@ jobs:
 
       - name: Test optional integration boundary
         run: pytest tests/test_deep_agents.py tests/test_web_research_tools.py
+
+  coding-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python 3.12 for OpenHands
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install isolated coding runtime
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev,coding-runtime,runtime-supervisor]"
+
+      - name: Pull and pin the OpenHands Agent Server image
+        run: |
+          docker pull ghcr.io/openhands/agent-server:1.73.1-python
+          IMAGE="$(docker image inspect ghcr.io/openhands/agent-server:1.73.1-python --format '{{index .RepoDigests 0}}')"
+          test -n "$IMAGE"
+          echo "RS_OPENHANDS_TEST_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker pull ubuntu/squid:latest
+          SQUID_IMAGE="$(docker image inspect ubuntu/squid:latest --format '{{index .RepoDigests 0}}')"
+          test -n "$SQUID_IMAGE"
+          echo "RS_SQUID_TEST_IMAGE=$SQUID_IMAGE" >> "$GITHUB_ENV"
+
+      - name: Verify coding adapter, policy and real DockerWorkspace
+        run: |
+          python -m compileall -q src/research_swarm
+          pytest tests/test_runtime_policy.py tests/test_openhands_workspace_docker.py tests/test_assignment_dispatcher.py
+
+  browser-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python 3.12 for Browser Use
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install isolated browser runtime
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev,browser-runtime]"
+
+      - name: Verify browser adapter and policy
+        run: |
+          python -m compileall -q src/research_swarm
+          pytest tests/test_runtime_policy.py
+
+  runtime-supervisor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install trusted supervisor dependencies
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev,runtime-supervisor]"
+
+      - name: Test container policy, event persistence and cleanup
+        run: |
+          python -m compileall -q src/research_swarm
+          pytest tests/test_runtime_supervisor.py tests/test_mission_worker.py

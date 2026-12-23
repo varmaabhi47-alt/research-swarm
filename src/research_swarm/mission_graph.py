@@ -6,6 +6,7 @@ synthesizes their outputs. Provider/model and tool implementations remain replac
 """
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from typing import Any, TypedDict
 
@@ -24,6 +25,7 @@ class MissionState(TypedDict, total=False):
 
 Planner = Callable[[str], list[dict[str, str]]]
 Specialist = Callable[[str], dict[str, Any]]
+AssignmentDispatcher = Callable[[str, str, str, str, str, dict[str, Any]], dict[str, Any]]
 Synthesizer = Callable[[str, list[dict[str, Any]]], dict[str, Any]]
 
 
@@ -39,6 +41,7 @@ class MissionGraph:
         checkpointer: Any,
         max_assignments: int = 8,
         max_task_chars: int = 12_000,
+        assignment_dispatcher: AssignmentDispatcher | None = None,
     ) -> None:
         if not specialists:
             raise ValueError("At least one specialist must be registered.")
@@ -53,6 +56,7 @@ class MissionGraph:
         self.checkpointer = checkpointer
         self._max_assignments = max_assignments
         self._max_task_chars = max_task_chars
+        self._assignment_dispatcher = assignment_dispatcher
 
         graph = StateGraph(MissionState)
         graph.add_node("plan", self._plan)
@@ -74,7 +78,7 @@ class MissionGraph:
         if len(plan) > self._max_assignments:
             raise ValueError("Planner exceeded the assignment limit.")
 
-        validated: list[dict[str, str]] = []
+        validated: list[dict[str, Any]] = []
         for item in plan:
             if not isinstance(item, dict):
                 raise TypeError("Each assignment must be an object.")
@@ -86,7 +90,33 @@ class MissionGraph:
                 raise ValueError("Each assignment needs a non-empty objective.")
             if len(objective) > self._max_task_chars:
                 raise ValueError("Specialist objective exceeds the configured limit.")
-            validated.append({"specialist": specialist, "objective": objective.strip()})
+            runtime = item.get("runtime")
+            if self._assignment_dispatcher is not None:
+                if runtime not in {"openhands", "browser_use"}:
+                    raise ValueError(
+                        "Docker-dispatched assignments must explicitly select "
+                        "'openhands' or 'browser_use'."
+                    )
+            elif runtime is not None and runtime not in {"local", "openhands", "browser_use"}:
+                raise ValueError("Unsupported assignment runtime.")
+            validated_item = {
+                "specialist": specialist,
+                "objective": objective.strip(),
+                "runtime": runtime or "local",
+            }
+            if runtime == "browser_use":
+                start_url = item.get("start_url")
+                domains = item.get("allowed_domains")
+                if (
+                    not isinstance(start_url, str)
+                    or not isinstance(domains, list)
+                    or not domains
+                    or any(not isinstance(domain, str) or not domain.strip() for domain in domains)
+                ):
+                    raise ValueError("Browser assignments require start_url and allowed_domains")
+                validated_item["start_url"] = start_url
+                validated_item["allowed_domains"] = domains
+            validated.append(validated_item)
 
         return {"plan": validated, "outputs": [], "status": "planned"}
 
@@ -95,7 +125,20 @@ class MissionGraph:
         for index, assignment in enumerate(state["plan"]):
             specialist_name = assignment["specialist"]
             try:
-                result = self._specialists[specialist_name](assignment["objective"])
+                assignment_id = hashlib.sha256(
+                    f"{state['mission_id']}:{index}".encode()
+                ).hexdigest()[:32]
+                if self._assignment_dispatcher is not None:
+                    result = self._assignment_dispatcher(
+                        state["mission_id"],
+                        assignment_id,
+                        specialist_name,
+                        assignment["runtime"],
+                        assignment["objective"],
+                        assignment,
+                    )
+                else:
+                    result = self._specialists[specialist_name](assignment["objective"])
                 if not isinstance(result, dict):
                     raise TypeError("Specialist result must be a dictionary.")
                 outputs.append({

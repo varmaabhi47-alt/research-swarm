@@ -248,3 +248,35 @@ class MissionStore:
         if not rows:
             raise MissionConflict("Only a started operation can be marked failed.")
         return rows[0]
+
+
+    def append_event(self, mission_id: str, event_type: str,
+                     payload: dict[str, Any], *, now: int | None = None,
+                     worker_id: str | None = None,
+                     lease_token: str | None = None) -> dict[str, Any]:
+        """Append an ordered event; optionally fence it to the current live lease."""
+        if not mission_id or not event_type or len(event_type) > 80:
+            raise ValueError("mission_id and an event_type of at most 80 chars are required")
+        if (worker_id is None) != (lease_token is None):
+            raise ValueError("worker_id and lease_token must be supplied together")
+        encoded = json.dumps(payload, separators=(",", ":"), default=str)
+        if len(encoded) > 16_000:
+            raise ValueError("Mission event payload exceeds 16 KiB")
+        timestamp = self._now(now)
+        predicate = "mission_id=?"
+        params: tuple[Any, ...] = (mission_id,)
+        if worker_id is not None:
+            predicate += " AND status='running' AND lease_owner=? AND lease_token=? AND lease_expires_at>?"
+            params += (worker_id, lease_token, timestamp)
+        rows = self.db._query(
+            "INSERT INTO swarm_mission_events "
+            "(mission_id,sequence,event_type,payload_json,created_at) "
+            "SELECT ?, COALESCE((SELECT MAX(sequence)+1 FROM swarm_mission_events "
+            "WHERE mission_id=?),1), ?, ?, ? "
+            "WHERE EXISTS (SELECT 1 FROM swarm_missions WHERE " + predicate + ") "
+            "RETURNING *",
+            (mission_id, mission_id, event_type, encoded, timestamp, *params),
+        )
+        if not rows:
+            raise MissionConflict("Cannot append event: mission is missing or lease is no longer current.")
+        return rows[0]

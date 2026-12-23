@@ -76,3 +76,52 @@ def test_mission_graph_rejects_empty_task():
         assert "empty" in str(exc)
     else:
         raise AssertionError("Empty mission task must be rejected.")
+
+
+def test_docker_dispatcher_runs_one_worker_per_assignment():
+    calls = []
+
+    def dispatch(mission_id, assignment_id, specialist, runtime, objective, assignment):
+        calls.append((mission_id, assignment_id, specialist, runtime, objective, assignment))
+        return {"worker": assignment_id, "runtime": runtime}
+
+    graph = MissionGraph(
+        planner=lambda task: [
+            {"specialist": "research", "runtime": "openhands", "objective": "inspect source"},
+            {"specialist": "critic", "runtime": "browser_use", "objective": "verify claims",
+             "start_url": "https://example.com", "allowed_domains": ["example.com"]},
+        ],
+        specialists={
+            "research": lambda objective: {"local": True},
+            "critic": lambda objective: {"local": True},
+        },
+        synthesizer=lambda task, outputs: {"workers": len(outputs)},
+        checkpointer=MemorySaver(),
+        assignment_dispatcher=dispatch,
+    )
+
+    result = graph.invoke("mission-dispatch", "Verify a claim")
+    assert result["status"] == "completed"
+    assert len(calls) == 2
+    assert len(calls[0][1]) == 32
+    assert calls[0][3] == "openhands"
+    assert len(calls[1][1]) == 32
+    assert calls[0][1] != calls[1][1]
+    assert calls[1][3] == "browser_use"
+    assert calls[1][5]["allowed_domains"] == ["example.com"]
+
+
+def test_docker_dispatcher_rejects_missing_runtime_without_local_fallback():
+    graph = MissionGraph(
+        planner=lambda task: [{"specialist": "research", "objective": "inspect source"}],
+        specialists={"research": lambda objective: {"local": True}},
+        synthesizer=lambda task, outputs: {"ok": True},
+        checkpointer=MemorySaver(),
+        assignment_dispatcher=lambda *args: {"worker": True},
+    )
+    try:
+        graph.invoke("mission-dispatch-no-fallback", "Verify")
+    except ValueError as exc:
+        assert "explicitly select" in str(exc)
+    else:
+        raise AssertionError("Docker mode must not silently fall back to local adapters.")

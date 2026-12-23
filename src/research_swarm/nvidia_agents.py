@@ -17,7 +17,9 @@ from research_swarm.specialist_catalog import get_specialist_profile, specialist
 from research_swarm.tool_policy import tools_for_specialist
 
 
-def _assignment_schema(specialist_names: list[str], max_assignments: int) -> dict[str, Any]:
+def _assignment_schema(
+    specialist_names: list[str], max_assignments: int, runtimes: list[str] | None = None
+) -> dict[str, Any]:
     return {
         "title": "MissionPlan",
         "type": "object",
@@ -31,8 +33,11 @@ def _assignment_schema(specialist_names: list[str], max_assignments: int) -> dic
                     "properties": {
                         "specialist": {"type": "string", "enum": specialist_names},
                         "objective": {"type": "string"},
+                        "runtime": {"type": "string", "enum": runtimes or ["local"]},
+                        "start_url": {"type": "string"},
+                        "allowed_domains": {"type": "array", "items": {"type": "string"}},
                     },
-                    "required": ["specialist", "objective"],
+                    "required": ["specialist", "objective"] + (["runtime"] if runtimes and "local" not in runtimes else []),
                     "additionalProperties": False,
                 },
             }
@@ -108,6 +113,7 @@ def create_nvidia_mission_graph(
     max_assignments: int = 8,
     max_task_chars: int = 12_000,
     use_deep_agents: bool = False,
+    assignment_dispatcher: Callable[[str, str, str, str, str, dict[str, Any]], dict[str, Any]] | None = None,
 ) -> MissionGraph:
     """Create a mission graph; optionally execute specialists through Deep Agents.
 
@@ -122,14 +128,23 @@ def create_nvidia_mission_graph(
         raise ValueError("max_assignments must be between 1 and 32.")
 
     chat = model if model is not None else create_nvidia_chat_model()
-    planner_llm = chat.with_structured_output(_assignment_schema(names, max_assignments))
+    planner_llm = chat.with_structured_output(
+        _assignment_schema(
+            names, max_assignments,
+            ["openhands", "browser_use"] if assignment_dispatcher else ["local"],
+        )
+    )
     specialist_llm = chat.with_structured_output(SPECIALIST_RESULT_SCHEMA)
     synthesis_llm = chat.with_structured_output(SYNTHESIS_SCHEMA)
 
     def planner(task: str) -> list[dict[str, str]]:
         response = planner_llm.invoke(
             "Create a concise research plan for this mission. Assign only the listed "
-            "specialists. Give each a distinct, verifiable objective. Do not invent "
+            "specialists. Give each a distinct, verifiable objective. Select the execution "
+            "runtime for every assignment: use openhands for coding, files, and general "
+            "tool tasks; use browser_use only when interactive web navigation is "
+            "needed. Browser assignments must include start_url and exact "
+            "allowed_domains hostnames (no wildcards). Do not invent "
             "results or claim work has already been done.\n"
             f"Available specialists: {', '.join(names)}\nMission: {task}"
         )
@@ -206,4 +221,5 @@ def create_nvidia_mission_graph(
         checkpointer=checkpointer,
         max_assignments=max_assignments,
         max_task_chars=max_task_chars,
+        assignment_dispatcher=assignment_dispatcher,
     )
