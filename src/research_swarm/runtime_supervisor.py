@@ -10,9 +10,10 @@ import json
 import re
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 from research_swarm.mission_runtime import MissionStore
 
@@ -117,7 +118,6 @@ class DockerWorkerSupervisor:
             "environment": dict(env or {}),
             "labels": labels,
             "tmpfs": {"/tmp": "rw,noexec,nosuid,size=256m"},
-            "detach": True,
         }
         if spec.kind == "coding":
             kwargs["volumes"] = {
@@ -207,7 +207,8 @@ class DockerWorkerSupervisor:
         finally:
             try:
                 container.stop(timeout=3)
-            except Exception:
+            except (TimeoutError, RuntimeError):
+                # Container removal below is still attempted if graceful stop fails.
                 pass
             container.remove(force=True, v=True)
 
