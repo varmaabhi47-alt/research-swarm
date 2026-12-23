@@ -1,0 +1,18 @@
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates libnss3 libatk1.0-0 libatk-bridge2.0-0 libxkbcommon0 \
+    libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2 \
+    libpango-1.0-0 libcairo2 libatspi2.0-0 libgtk-3-0 && \
+    rm -rf /var/lib/apt/lists/*
+WORKDIR /opt/research-swarm
+COPY pyproject.toml README.md ./
+COPY src ./src
+RUN python -m pip install --no-cache-dir --upgrade pip && \
+    python -m pip install --no-cache-dir browser-use==1.0.6 && \
+    python -m pip install --no-cache-dir --no-deps . && \
+    python -m playwright install chromium
+RUN useradd --create-home --uid 1000 worker && \
+    mkdir -p /tmp /workspace && chown -R worker:worker /opt/research-swarm /tmp /workspace
+USER 1000:1000
+ENTRYPOINT ["python", "-m", "research_swarm.worker_entrypoint"]
