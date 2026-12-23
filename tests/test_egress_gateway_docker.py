@@ -45,6 +45,8 @@ def test_internal_network_and_squid_block_direct_egress_disallowed_domains_and_p
     )
     script = r'''
 import json
+import os
+import socket
 import urllib.request
 
 proxy = "http://egress-proxy:3128"
@@ -130,6 +132,8 @@ if not all((direct_blocked, host_blocked, disallowed_blocked, private_ip_blocked
         assert '"private_ip_blocked": true' in result["logs"]
         assert '"allowed_domain_status": 200' in result["logs"]
     finally:
+        host_server.shutdown()
+        host_server.server_close()
         gateway.close()
         client.close()
 
