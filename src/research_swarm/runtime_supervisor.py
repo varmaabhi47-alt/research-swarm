@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
 import threading
 import time
@@ -22,6 +23,7 @@ _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _SECRET_ASSIGNMENT = re.compile(r"(?i)\\b(api[_-]?key|token|authorization|password)\\b(\\s*[:=]\\s*|\\s+)([^\\s,;]+)")
 _BEARER_SECRET = re.compile(r"(?i)\\bBearer\\s+[^\\s,;]+")
 _PROVIDER_SECRET = re.compile(r"\\b(?:nvapi-|sk-)[A-Za-z0-9_-]{12,}\\b")
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -287,8 +289,8 @@ class DockerWorkerSupervisor:
             log_text = logs.decode("utf-8", errors="replace")
             try:
                 container.reload()
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Unable to refresh worker state before cleanup: %s", exc)
             status = container.attrs.get("State", {}).get("Status", "unknown")
             exit_code = result.get("StatusCode") if isinstance(result, dict) else None
             self._emit(mission_id, "worker_exited", {
@@ -299,18 +301,18 @@ class DockerWorkerSupervisor:
         finally:
             try:
                 container.stop(timeout=3)
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Worker graceful stop failed; forcing removal: %s", exc)
             try:
                 container.remove(force=True, v=True)
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Worker force removal failed: %s", exc)
             try:
                 self._emit(mission_id, "worker_cleaned", {
                     "assignment_id": assignment_id, "worker_id": container.id,
                 })
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Worker cleanup event could not be persisted: %s", exc)
 
 
     def reconcile_orphans(self, *, now: int | None = None) -> list[str]:
@@ -354,19 +356,19 @@ class DockerWorkerSupervisor:
                         EgressGateway._remove_host_firewall(
                             "br-" + network.id[:12], ipam[0]["Subnet"]
                         )
-                except Exception:
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Stale network firewall cleanup failed: %s", exc)
             for container_id in (network.attrs.get("Containers") or {}):
                 try:
                     orphan = client.containers.get(container_id)
                     orphan.remove(force=True, v=True)
                     removed.append(container_id)
-                except Exception:
-                    pass
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Failed to remove orphaned worker %s: %s", container_id, exc)
             try:
                 network.remove()
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Failed to remove orphaned network %s: %s", network.name, exc)
         containers = client.containers.list(
             all=True, filters={"label": "research-swarm.managed=true"}
         )
@@ -391,14 +393,14 @@ class DockerWorkerSupervisor:
                 continue
             try:
                 container.stop(timeout=2)
-            except Exception:
+            except Exception as exc:  # noqa: BLE001
                 # Force removal below handles an unresponsive worker.
-                pass
+                logger.debug("Orphan stop failed; forcing removal: %s", exc)
             try:
                 container.remove(force=True, v=True)
                 removed.append(container.id)
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("Orphan removal failed: %s", exc)
         return removed
 
     def cancel(self, container: Any, *, mission_id: str, assignment_id: str) -> None:
