@@ -34,10 +34,30 @@ def test_openhands_workspace_has_model_only_egress_and_hardened_container(tmp_pa
     # Keep a failed Agent Server container long enough to expose its startup logs.
     from openhands.workspace.docker import workspace as docker_workspace_module
     original_run_docker = docker_workspace_module._run_docker
+    original_wait_for_health = docker_workspace_module.DockerWorkspace._wait_for_health
+
     def keep_failed_container(command, process_env):
         command = [part for part in command if part != "--rm"]
         return original_run_docker(command, process_env)
+
+    def wait_with_startup_logs(self, *, timeout):
+        try:
+            return original_wait_for_health(self, timeout=timeout)
+        except Exception as exc:
+            if self._container_id:
+                try:
+                    logs = client.containers.get(self._container_id).logs(
+                        tail=200
+                    ).decode("utf-8", errors="replace")
+                except Exception as log_error:
+                    logs = f"Unable to read Agent Server logs: {log_error}"
+                raise RuntimeError(
+                    f"{exc}\\nOpenHands Agent Server startup logs:\\n{logs}"
+                ) from exc
+            raise
+
     docker_workspace_module._run_docker = keep_failed_container
+    docker_workspace_module.DockerWorkspace._wait_for_health = wait_with_startup_logs
     try:
         workspace = _openhands_workspace(
             image, session.network.name, workspace_path, "http://egress-proxy:3128"
@@ -95,6 +115,7 @@ if not (direct_blocked and allowed_status == 200 and disallowed_blocked and priv
             assert '"private_ip_blocked": true' in executed.stdout
     finally:
         docker_workspace_module._run_docker = original_run_docker
+        docker_workspace_module.DockerWorkspace._wait_for_health = original_wait_for_health
         if workspace is not None:
             workspace.cleanup()
         # Also remove a container whose DockerWorkspace constructor failed health checks.
