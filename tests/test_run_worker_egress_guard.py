@@ -1,7 +1,11 @@
 """Coordinator must prove network enforcement before starting isolated missions."""
+import os
+import shutil
+import socket
+
 import pytest
 
-from research_swarm import run_worker
+from research_swarm import launch_worker, run_worker
 
 
 def test_isolated_mode_refuses_to_start_without_launcher_guard(monkeypatch):
@@ -26,3 +30,30 @@ def test_isolated_mode_requires_firewall_tools(monkeypatch):
     monkeypatch.setattr(run_worker.shutil, "which", lambda name: None)
     with pytest.raises(RuntimeError, match="iptables"):
         run_worker._verify_coordinator_egress_guard()
+
+
+@pytest.mark.integration
+def test_real_coordinator_uid_firewall_allows_loopback_and_blocks_direct_egress(monkeypatch):
+    if not shutil.which("iptables") or not shutil.which("ip6tables") or not shutil.which("sudo"):
+        pytest.skip("Host firewall tooling is unavailable")
+    uid = os.geteuid()
+    rules = launch_worker._install_uid_egress_block(uid)
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(1)
+    try:
+        monkeypatch.setenv("RS_COORDINATOR_EGRESS_ENFORCED", "1")
+        monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:3128")
+        run_worker._verify_coordinator_egress_guard()
+        with socket.create_connection(server.getsockname(), timeout=2):
+            pass
+        direct = socket.socket()
+        direct.settimeout(2)
+        try:
+            with pytest.raises(OSError):
+                direct.connect(("1.1.1.1", 443))
+        finally:
+            direct.close()
+    finally:
+        server.close()
+        launch_worker._remove_uid_egress_block(rules)
