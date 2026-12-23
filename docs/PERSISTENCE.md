@@ -16,12 +16,21 @@ Never put the API token in dashboard JavaScript, source files, logs, or chat. Th
 
 Run `migrations/0001_runtime.sql` against the D1 database. The workflow can apply it idempotently before its smoke test. It creates mission, ordered event, approval, idempotency, LangGraph checkpoint and pending-write tables.
 
-The custom `D1CheckpointSaver` implements LangGraph's `BaseCheckpointSaver` contract and uses the Cloudflare D1 SQL API with bound parameters. Checkpoints and pending writes are serialized by LangGraph's serializer and stored as base64 text. `LANGGRAPH_STRICT_MSGPACK=true` is enabled to restrict unsafe deserialization.
+The custom `D1CheckpointSaver` implements LangGraph's `BaseCheckpointSaver` methods. Checkpoints and pending writes are serialized by LangGraph's serializer and stored as base64 text. `LANGGRAPH_STRICT_MSGPACK=true` is enabled in the live smoke workflow.
+
+## Consistency behavior
+
+- `put_writes()` submits all pending writes in one D1 REST batch. D1 commits the batch atomically or rolls it back.
+- `delete_thread()` removes writes and checkpoints in one D1 REST batch.
+- `list()` applies metadata filtering before its result limit. A `before` cursor is scoped to its thread and namespace; a cursor from a different scope returns no results.
+- The adapter uses bound SQL parameters. The D1 REST API accepts string parameters, so values are encoded as strings at the transport boundary.
+- The CI suite includes SQLite-backed behavior tests and LangGraph's open-source checkpoint conformance suite. The live D1 workflow separately checks cross-process persistence.
 
 ## Important limits
 
 - D1 is SQLite-compatible, not PostgreSQL. Do not use Postgres drivers, PostgresSaver, or PostgreSQL connection URIs.
-- D1's HTTP SQL API has request/latency limits. This adapter is a minimal first implementation; run the checkpoint conformance suite and a live multi-process smoke test before production use.
-- The adapter issues individual SQL requests; it does not yet provide atomic multi-statement mission leasing or idempotent external side-effect transactions. Those need dedicated repository methods and concurrency tests.
+- D1's REST API is intended primarily for administrative/control-plane access and is subject to Cloudflare API limits. For sustained production request volume, put a narrowly scoped Worker API in front of D1 rather than exposing the D1 API token to application clients.
+- Atomicity applies to each D1 batch. It does not make external network side effects transactional.
+- Mission queue claiming/lease renewal, approval enforcement, monotonic mission-event sequencing and safe external side-effect idempotency still require dedicated repository methods and their own concurrency tests. The presence of schema tables alone does not implement those guarantees.
 - GitHub Actions is bounded and not an always-on worker. GitHub Pages is static hosting.
 - No paid Cloudflare upgrade or billing change is required or configured by this code.
