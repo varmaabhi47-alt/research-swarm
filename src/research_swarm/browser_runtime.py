@@ -121,7 +121,7 @@ def run_browser_task(
     logger.setLevel(min(previous_level, logging.INFO) if previous_level else logging.INFO)
     try:
         result = agent.run_sync(max_steps=20, timeout=300)
-        if result.status != "completed" or result.success is not True:
+        if not result.is_done() or result.is_successful() is False:
             raise RuntimeError(
                 f"Browser task did not complete successfully: {result.status}"
             )
