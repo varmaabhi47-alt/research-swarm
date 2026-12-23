@@ -9,8 +9,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from research_swarm.models import create_nvidia_chat_model
 from research_swarm.mission_graph import MissionGraph
+from research_swarm.models import create_nvidia_chat_model
 
 
 def _assignment_schema(specialist_names: list[str], max_assignments: int) -> dict[str, Any]:
@@ -98,7 +98,7 @@ def create_nvidia_mission_graph(
             f"Available specialists: {', '.join(names)}\nMission: {task}"
         )
         if not isinstance(response, dict) or not isinstance(response.get("assignments"), list):
-            raise ValueError("NVIDIA planner returned an invalid structured plan.")
+            raise TypeError("NVIDIA planner returned an invalid structured plan.")
         return response["assignments"]
 
     specialists: dict[str, Callable[[str], dict[str, Any]]] = {}
@@ -112,7 +112,7 @@ def create_nvidia_mission_graph(
                 f"Objective: {objective}"
             )
             if not isinstance(response, dict):
-                raise ValueError(f"NVIDIA specialist {role!r} returned invalid structured output.")
+                raise TypeError(f"NVIDIA specialist {role!r} returned invalid structured output.")
             return response
         specialists[name] = run_specialist
 
@@ -124,7 +124,7 @@ def create_nvidia_mission_graph(
             f"Mission: {task}\nSpecialist reports: {outputs!r}"
         )
         if not isinstance(response, dict):
-            raise ValueError("NVIDIA synthesizer returned invalid structured output.")
+            raise TypeError("NVIDIA synthesizer returned invalid structured output.")
         if not any(
             item.get("result", {}).get("evidence")
             for item in outputs
