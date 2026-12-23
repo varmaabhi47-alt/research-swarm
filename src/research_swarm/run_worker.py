@@ -5,8 +5,11 @@ import argparse
 import json
 import os
 import socket
+import subprocess
 import sys
 import time
+import shutil
+from urllib.parse import urlsplit
 from typing import Any
 
 from research_swarm.assignment_dispatcher import DockerAssignmentDispatcher
@@ -18,6 +21,24 @@ from research_swarm.runtime_supervisor import DockerWorkerSupervisor
 from research_swarm.specialist_catalog import SPECIALISTS
 
 
+def _verify_coordinator_egress_guard() -> None:
+    if os.geteuid() == 0:
+        raise RuntimeError("The isolated coordinator must run unprivileged")
+    if os.getenv("RS_COORDINATOR_EGRESS_ENFORCED") != "1":
+        raise RuntimeError("Isolated mode must be launched through launch_worker")
+    proxy = urlsplit(os.getenv("HTTPS_PROXY", ""))
+    if proxy.scheme != "http" or proxy.hostname != "127.0.0.1" or not proxy.port:
+        raise RuntimeError("Coordinator must use the loopback-only Squid proxy")
+    for binary in ("iptables", "ip6tables"):
+        executable = shutil.which(binary)
+        sudo = shutil.which("sudo")
+        if not executable or not sudo:
+            raise RuntimeError("iptables, ip6tables and sudo are required")
+        rule = ("-m", "owner", "--uid-owner", str(os.geteuid()), "!", "-o", "lo", "-j", "REJECT")
+        checked = subprocess.run([sudo, executable, "-C", "OUTPUT", *rule], capture_output=True, text=True, timeout=5)
+        if checked.returncode != 0:
+            raise RuntimeError("Coordinator egress firewall rule is not installed")
+
 def build_worker() -> MissionWorker:
     """Construct the coordinator using only D1 and the configured NVIDIA API."""
     saver = D1CheckpointSaver()
@@ -27,6 +48,7 @@ def build_worker() -> MissionWorker:
         raise ValueError("RS_WORKER_MODE must be 'local' or 'isolated'")
     dispatcher = None
     if mode == "isolated":
+        _verify_coordinator_egress_guard()
         required = {
             "RS_BROWSER_WORKER_IMAGE": os.getenv("RS_BROWSER_WORKER_IMAGE"),
             "RS_SQUID_IMAGE": os.getenv("RS_SQUID_IMAGE"),
