@@ -6,8 +6,10 @@ import tempfile
 import uuid
 from pathlib import Path
 
-import docker
 import pytest
+
+docker = pytest.importorskip("docker")
+pytest.importorskip("openhands.workspace")
 
 from openhands.workspace import DockerWorkspace
 from research_swarm.egress_gateway import EgressGateway
