@@ -1,7 +1,12 @@
-from pathlib import Path
+import pathlib
 
 
-WORKFLOW = Path(__file__).parents[1] / ".github" / "workflows" / "mission-worker.yml"
+WORKFLOW = (
+    pathlib.Path(__file__).parents[1]
+    / ".github"
+    / "workflows"
+    / "mission-worker.yml"
+)
 
 
 def test_unprivileged_coordinator_receives_required_runtime_environment():
