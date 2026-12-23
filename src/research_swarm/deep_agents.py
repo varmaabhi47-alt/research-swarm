@@ -4,7 +4,7 @@ LangGraph remains the durable outer mission coordinator. This adapter is an
 opt-in specialist harness: it uses ephemeral agent-state storage and exposes
 only read/search filesystem operations. It does not grant shell or write access.
 """
-from __future__ import annotations
+from __future__ import annotations  # noqa: I001
 
 from typing import Any
 
