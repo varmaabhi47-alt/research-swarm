@@ -248,3 +248,26 @@ class MissionStore:
         if not rows:
             raise MissionConflict("Only a started operation can be marked failed.")
         return rows[0]
+
+
+    def append_event(self, mission_id: str, event_type: str,
+                     payload: dict[str, Any], *, now: int | None = None) -> dict[str, Any]:
+        """Append one durable, ordered worker/runtime event for a known mission."""
+        if not mission_id or not event_type or len(event_type) > 80:
+            raise ValueError("mission_id and an event_type of at most 80 chars are required")
+        encoded = json.dumps(payload, separators=(",", ":"), default=str)
+        if len(encoded) > 16_000:
+            raise ValueError("Mission event payload exceeds 16 KiB")
+        timestamp = self._now(now)
+        rows = self.db._query(
+            "INSERT INTO swarm_mission_events "
+            "(mission_id,sequence,event_type,payload_json,created_at) "
+            "SELECT ?, COALESCE((SELECT MAX(sequence)+1 FROM swarm_mission_events "
+            "WHERE mission_id=?),1), ?, ?, ? "
+            "WHERE EXISTS (SELECT 1 FROM swarm_missions WHERE mission_id=?) "
+            "RETURNING *",
+            (mission_id, mission_id, event_type, encoded, timestamp, mission_id),
+        )
+        if not rows:
+            raise MissionConflict("Cannot append an event to a missing mission.")
+        return rows[0]
