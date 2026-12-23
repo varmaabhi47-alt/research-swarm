@@ -20,6 +20,9 @@ dev = [
   "ruff>=0.11,<1",
   "langgraph-checkpoint-conformance==0.0.3",
 ]
+deepagents = [
+  "deepagents>=0.7.49,<0.8",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
