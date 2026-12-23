@@ -324,6 +324,16 @@ class DockerWorkerSupervisor:
             if live:
                 continue
             network.reload()
+            if labels.get("research-swarm.kind") == "egress-network":
+                try:
+                    from research_swarm.egress_gateway import EgressGateway
+                    ipam = network.attrs.get("IPAM", {}).get("Config", [])
+                    if ipam and ipam[0].get("Subnet"):
+                        EgressGateway._remove_host_firewall(
+                            "br-" + network.id[:12], ipam[0]["Subnet"]
+                        )
+                except Exception:
+                    pass
             for container_id in (network.attrs.get("Containers") or {}):
                 try:
                     orphan = client.containers.get(container_id)
@@ -359,7 +369,7 @@ class DockerWorkerSupervisor:
                 continue
             try:
                 container.stop(timeout=2)
-            except (TimeoutError, RuntimeError):
+            except Exception:
                 # Force removal below handles an unresponsive worker.
                 pass
             try:
