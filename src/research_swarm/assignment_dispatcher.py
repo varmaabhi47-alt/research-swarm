@@ -59,7 +59,6 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
                 "--pids-limit=256",
                 "--memory=2g",
                 "--cpus=2",
-                "--read-only",
                 "--tmpfs=/tmp:rw,nosuid,nodev,size=1g,mode=1777",
                 "--tmpfs=/home/openhands/.cache:rw,nosuid,nodev,size=128m,uid=10001,gid=10001",
             ]
@@ -198,7 +197,7 @@ class DockerAssignmentDispatcher:
             workspace_path = Path(tempfile.mkdtemp(
                 prefix=f"rs-{assignment_id[:10]}-", dir=self.workspace_root
             ))
-            # Agent Server runs as UID/GID 10001; grant only that identity access.\n            workspace_path.chown(10001, 10001)\n            workspace_path.chmod(0o700)
+            # OpenHands runs as UID 10001; this unique ephemeral mount is writable only for the worker lifetime.\n            workspace_path.chmod(0o777)
         except Exception:
             session.close()
             raise
