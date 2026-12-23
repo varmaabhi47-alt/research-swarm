@@ -17,7 +17,9 @@ from research_swarm.specialist_catalog import get_specialist_profile, specialist
 from research_swarm.tool_policy import tools_for_specialist
 
 
-def _assignment_schema(specialist_names: list[str], max_assignments: int, runtimes: list[str] | None = None) -> dict[str, Any]:
+def _assignment_schema(
+    specialist_names: list[str], max_assignments: int, runtimes: list[str] | None = None
+) -> dict[str, Any]:
     return {
         "title": "MissionPlan",
         "type": "object",
