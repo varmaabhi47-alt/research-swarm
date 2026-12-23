@@ -42,7 +42,8 @@ def test_url_policy_rejects_private_dns_result(monkeypatch):
 
 
 def test_tool_allowlist_grants_only_research_roles():
-    fake = lambda: None
+    def fake():
+        return None
     assert tools_for_specialist("research", available_tools={"fetch_public_page": fake}) == [fake]
     assert tools_for_specialist("coding", available_tools={"fetch_public_page": fake}) == []
     assert tools_for_specialist("unknown", available_tools={"fetch_public_page": fake}) == []
