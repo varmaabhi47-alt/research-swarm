@@ -20,25 +20,28 @@ class EventStore:
         return {"mission_id": mission_id}
 
 
-def _run_probe(client, store, worker_image, squid_image, assignment_id, *, extra_hosts=None):
+def test_internal_network_and_squid_block_direct_egress_disallowed_domains_and_private_ips():
+    worker_image = os.environ.get("RS_DOCKER_TEST_IMAGE")
+    squid_image = os.environ.get("RS_SQUID_TEST_IMAGE")
+    if not worker_image or not squid_image:
+        pytest.skip("Set immutable RS_DOCKER_TEST_IMAGE and RS_SQUID_TEST_IMAGE digests")
+    client = docker.from_env()
+    client.ping()
+    store = EventStore()
     token = "test-lease-token"
     gateway = EgressGateway(client, squid_image).open(
-        assignment_id,
+        "egress-allowlist",
         ("example.com",),
         mission_id="egress-mission",
         lease_owner="egress-test-worker",
         lease_token=token,
-        extra_hosts=extra_hosts,
     )
     supervisor = DockerWorkerSupervisor(
-        store=store,
-        docker_client=client,
-        lease_owner="egress-test-worker",
-        lease_token=token,
+        store=store, docker_client=client,
+        lease_owner="egress-test-worker", lease_token=token,
     )
     script = r'''
 import json
-import urllib.error
 import urllib.request
 
 proxy = "http://egress-proxy:3128"
@@ -73,51 +76,33 @@ print("EGRESS_PROBE:" + json.dumps(result), flush=True)
 if not all((direct_blocked, disallowed_blocked, private_ip_blocked, allowed_status == 200)):
     raise SystemExit(2)
 '''
-    spec = WorkerSpec(
-        mission_id="egress-mission",
-        assignment_id=assignment_id,
-        kind="browser",
-        image=worker_image,
-        egress_network=gateway.network.name,
-        runtime_seconds=40,
-        command=("python", "-c", script),
-    )
     try:
         container = supervisor.provision(
-            spec,
+            WorkerSpec(
+                mission_id="egress-mission",
+                assignment_id="egress-allowlist",
+                kind="browser",
+                image=worker_image,
+                egress_network=gateway.network.name,
+                runtime_seconds=40,
+                command=("python", "-c", script),
+            ),
             env={"HTTP_PROXY": gateway.proxy_url, "HTTPS_PROXY": gateway.proxy_url},
         )
         result = supervisor.wait_and_cleanup(
-            container,
-            mission_id="egress-mission",
-            assignment_id=assignment_id,
-            timeout=35,
+            container, mission_id="egress-mission",
+            assignment_id="egress-allowlist", timeout=35,
         )
         assert result["exit_code"] == 0, result["logs"]
-        return result["logs"]
+        assert '"direct_egress_blocked": true' in result["logs"]
+        assert '"disallowed_domain_blocked": true' in result["logs"]
+        assert '"private_ip_blocked": true' in result["logs"]
+        assert '"allowed_domain_status": 200' in result["logs"]
     finally:
         gateway.close()
-
-
-@pytest.mark.integration
-def test_internal_network_blocks_direct_egress_and_squid_enforces_domain_and_ip_acl():
-    worker_image = os.environ.get("RS_DOCKER_TEST_IMAGE")
-    squid_image = os.environ.get("RS_SQUID_TEST_IMAGE")
-    if not worker_image or not squid_image:
-        pytest.skip("Set immutable RS_DOCKER_TEST_IMAGE and RS_SQUID_TEST_IMAGE digests")
-    client = docker.from_env()
-    client.ping()
-    store = EventStore()
-    try:
-        logs = _run_probe(client, store, worker_image, squid_image, "egress-allowlist")
-        assert "direct_egress_blocked" in logs
-        assert "disallowed_domain_blocked" in logs
-        assert "private_ip_blocked" in logs
-    finally:
         client.close()
 
 
-@pytest.mark.integration
 def test_squid_blocks_allowed_hostname_when_dns_resolves_to_loopback():
     worker_image = os.environ.get("RS_DOCKER_TEST_IMAGE")
     squid_image = os.environ.get("RS_SQUID_TEST_IMAGE")
