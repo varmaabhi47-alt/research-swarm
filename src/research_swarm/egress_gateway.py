@@ -1,0 +1,113 @@
+"""Per-assignment Squid egress gateway on an internal-only Docker network."""
+from __future__ import annotations
+
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from research_swarm.runtime_policy import _valid_domain_pattern
+
+
+@dataclass
+class EgressSession:
+    network: Any
+    gateway: Any
+    config_path: Path
+    proxy_url: str
+
+    def close(self) -> None:
+        try:
+            self.gateway.remove(force=True, v=True)
+        finally:
+            try:
+                self.network.remove()
+            finally:
+                self.config_path.unlink(missing_ok=True)
+
+
+class EgressGateway:
+    """Create and tear down a one-assignment isolated network and Squid proxy."""
+
+    def __init__(self, docker_client: Any, image: str) -> None:
+        if not image or ("@sha256:" not in image and not image.startswith("sha256:")):
+            raise ValueError("Squid gateway image must be pinned by immutable digest")
+        self.client = docker_client
+        self.image = image
+
+    @staticmethod
+    def _config(domains: tuple[str, ...]) -> str:
+        if not domains or len(domains) > 40:
+            raise ValueError("Browser allowlist must contain 1-40 domains")
+        normalized = tuple(dict.fromkeys(domain.lower().rstrip(".") for domain in domains))
+        if any(not _valid_domain_pattern(domain) or domain.startswith("*.") for domain in normalized):
+            raise ValueError("Only exact DNS domain names are accepted by the egress gateway")
+        entries = "\n".join(f".{domain}\n{domain}" for domain in normalized)
+        return f"""http_port 3128
+acl Safe_ports port 80 443
+acl SSL_ports port 443
+acl CONNECT method CONNECT
+acl allowed_domains dstdomain {entries}
+acl blocked_destinations dst 0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.168.0.0/16 198.18.0.0/15 224.0.0.0/4 240.0.0.0/4 ::/128 ::1/128 fc00::/7 fe80::/10
+http_access deny !Safe_ports
+http_access deny CONNECT !SSL_ports
+http_access deny blocked_destinations
+http_access allow allowed_domains
+http_access deny all
+cache deny all
+access_log stdio:/dev/stdout
+cache_log /dev/stderr
+forwarded_for delete
+via off
+"""
+
+    def open(self, assignment_id: str, domains: tuple[str, ...]) -> EgressSession:
+        config = tempfile.NamedTemporaryFile(
+            mode="w", prefix="research-swarm-squid-", suffix=".conf", delete=False
+        )
+        path = Path(config.name)
+        try:
+            config.write(self._config(domains))
+            config.flush()
+            config.close()
+            network = self.client.networks.create(
+                name=f"rs-egress-{assignment_id[:12]}",
+                driver="bridge",
+                internal=True,
+                labels={
+                    "research-swarm.managed": "true",
+                    "research-swarm.assignment": assignment_id,
+                    "research-swarm.kind": "egress-network",
+                },
+            )
+            try:
+                gateway = self.client.containers.run(
+                    image=self.image,
+                    entrypoint=["/usr/sbin/squid"],
+                    command=["-N", "-f", "/etc/squid/squid.conf"],
+                    detach=True,
+                    network="bridge",
+                    read_only=True,
+                    cap_drop=["ALL"],
+                    security_opt=["no-new-privileges:true"],
+                    tmpfs={"/var/spool/squid": "rw,noexec,nosuid,size=64m"},
+                    volumes={str(path): {"bind": "/etc/squid/squid.conf", "mode": "ro"}},
+                    labels={
+                        "research-swarm.managed": "true",
+                        "research-swarm.assignment": assignment_id,
+                        "research-swarm.kind": "egress-gateway",
+                    },
+                )
+                network.connect(gateway, aliases=["egress-proxy"])
+                gateway.reload()
+                if gateway.status != "running":
+                    raise RuntimeError("Squid egress gateway failed to start")
+                if not network.attrs.get("Internal"):
+                    raise RuntimeError("Docker did not create an internal-only worker network")
+                return EgressSession(network, gateway, path, "http://egress-proxy:3128")
+            except Exception:
+                network.remove()
+                raise
+        except Exception:
+            path.unlink(missing_ok=True)
+            raise
