@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from research_swarm.mission_runtime import MissionStore
 from research_swarm.persistence import D1CheckpointSaver
@@ -25,7 +25,7 @@ def main() -> None:
             {
                 "v": 2,
                 "id": f"checkpoint-a-{suffix}",
-                "ts": datetime.now(timezone.utc).isoformat(),
+                "ts": datetime.now(UTC).isoformat(),
                 "channel_values": {"value": "worker-a"},
                 "channel_versions": {"value": 1},
                 "versions_seen": {},
@@ -52,7 +52,7 @@ def main() -> None:
                 {
                     "v": 2,
                     "id": f"checkpoint-stale-{suffix}",
-                    "ts": datetime.now(timezone.utc).isoformat(),
+                    "ts": datetime.now(UTC).isoformat(),
                     "channel_values": {"value": "stale"},
                     "channel_versions": {"value": 2},
                     "versions_seen": {},
@@ -81,7 +81,7 @@ def main() -> None:
             {
                 "v": 2,
                 "id": f"checkpoint-b-{suffix}",
-                "ts": datetime.now(timezone.utc).isoformat(),
+                "ts": datetime.now(UTC).isoformat(),
                 "channel_values": {"value": "worker-b"},
                 "channel_versions": {"value": 2},
                 "versions_seen": {},
