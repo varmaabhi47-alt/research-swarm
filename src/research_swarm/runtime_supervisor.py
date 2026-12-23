@@ -270,9 +270,12 @@ class DockerWorkerSupervisor:
             ws.close()
         return count
 
-    def wait_and_cleanup(self, container: Any, *, mission_id: str,
-                         assignment_id: str, timeout: int) -> dict[str, Any]:
-        """Wait within a hard wall-clock bound, capture status, then always remove."""
+    def wait_and_cleanup(
+        self, container: Any, *, mission_id: str, assignment_id: str, timeout: int,
+        event_thread: threading.Thread | None = None,
+        event_stop_event: threading.Event | None = None,
+    ) -> dict[str, Any]:
+        """Wait, drain the worker event stream, capture status, then always remove."""
         started = time.monotonic()
         try:
             try:
@@ -285,6 +288,11 @@ class DockerWorkerSupervisor:
                     })
                     raise TimeoutError(f"Worker exceeded {timeout} seconds") from exc
                 raise
+            if event_thread is not None:
+                event_thread.join(timeout=5)
+                if event_thread.is_alive() and event_stop_event is not None:
+                    event_stop_event.set()
+                    event_thread.join(timeout=2)
             logs = container.logs(stdout=True, stderr=True, tail=200)
             log_text = logs.decode("utf-8", errors="replace")
             try:
@@ -299,6 +307,10 @@ class DockerWorkerSupervisor:
             })
             return {"status": status, "exit_code": exit_code, "logs": log_text}
         finally:
+            if event_thread is not None and event_thread.is_alive():
+                if event_stop_event is not None:
+                    event_stop_event.set()
+                event_thread.join(timeout=2)
             try:
                 container.stop(timeout=3)
             except Exception as exc:  # noqa: BLE001
