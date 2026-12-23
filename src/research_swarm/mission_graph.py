@@ -132,7 +132,13 @@ class MissionGraph:
         """Run/resume a mission using mission_id as the LangGraph thread key."""
         if not mission_id or len(mission_id) > 200:
             raise ValueError("mission_id must contain 1 to 200 characters.")
+        config = {"configurable": {"thread_id": mission_id}}
+        # LangGraph does not implicitly resume an interrupted run when fresh input
+        # is supplied. Resume with None when a prior checkpoint has pending nodes.
+        snapshot = self.graph.get_state(config)
+        if snapshot is not None and snapshot.next:
+            return self.graph.invoke(None, config=config)
         return self.graph.invoke(
             {"mission_id": mission_id, "task": task},
-            config={"configurable": {"thread_id": mission_id}},
+            config=config,
         )
