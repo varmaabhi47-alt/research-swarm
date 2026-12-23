@@ -5,8 +5,6 @@ runtime environment or a secret manager. Model construction does not make a
 network request; inference occurs only when the returned model is invoked.
 """
 
-from __future__ import annotations
-
 import os
 from dataclasses import dataclass
 
