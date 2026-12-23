@@ -29,6 +29,14 @@ def _verify_coordinator_egress_guard() -> None:
     proxy = urlsplit(os.getenv("HTTPS_PROXY", ""))
     if proxy.scheme != "http" or proxy.hostname != "127.0.0.1" or not proxy.port:
         raise RuntimeError("Coordinator must use the loopback-only Squid proxy")
+    for key in ("HTTP_PROXY", "http_proxy", "https_proxy"):
+        candidate = urlsplit(os.getenv(key, ""))
+        if (
+            candidate.scheme != "http"
+            or candidate.hostname != "127.0.0.1"
+            or candidate.port != proxy.port
+        ):
+            raise RuntimeError(f"Coordinator {key} must use the same loopback Squid proxy")
     for binary in ("iptables", "ip6tables"):
         executable = shutil.which(binary)
         sudo = shutil.which("sudo")
