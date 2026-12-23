@@ -62,7 +62,7 @@ forwarded_for delete
 via off
 """
 
-    def open(self, assignment_id: str, domains: tuple[str, ...], *, mission_id: str, lease_owner: str, lease_token: str) -> EgressSession:
+    def open(self, assignment_id: str, domains: tuple[str, ...], *, mission_id: str, lease_owner: str, lease_token: str, extra_hosts: dict[str, str] | None = None) -> EgressSession:
         config = tempfile.NamedTemporaryFile(
             mode="w", prefix="research-swarm-squid-", suffix=".conf", delete=False
         )
@@ -91,6 +91,7 @@ via off
                     command=["-N", "-f", "/etc/squid/squid.conf"],
                     detach=True,
                     network="bridge",
+                    extra_hosts=extra_hosts or {},
                     read_only=True,
                     cap_drop=["ALL"],
                     security_opt=["no-new-privileges:true"],
