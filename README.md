@@ -6,12 +6,14 @@ Autonomous multi-agent research and orchestration platform.
 
 ## Project status
 
-This repository is in the architecture and open-source evaluation phase. No agent runtime or production deployment is claimed to exist yet.
+The repository contains an upstream integration review, architecture decisions, a Python runtime foundation using LangGraph and NVIDIA's official LangChain integration, and an automated CI workflow. The full multi-agent runtime, durable cross-run storage and dashboard are not yet implemented.
 
 ## Start here
 
 - [Proposed architecture](docs/ARCHITECTURE.md)
 - [Open-source foundation review](docs/OPEN_SOURCE_STACK.md)
+- [Integration decisions](docs/INTEGRATION_DECISIONS.md)
+- [NVIDIA model configuration](docs/MODEL_PROVIDER.md)
 
 ## Scope
 
@@ -28,6 +30,18 @@ This repository is in the architecture and open-source evaluation phase. No agen
 - Never commit API keys or other secrets.
 - Prefer established open-source projects; add custom code only for missing integration glue or product-specific behavior.
 - Sensitive actions require explicit approval.
+
+## Development
+
+Python 3.11+ is required.
+
+```bash
+python -m pip install -e ".[dev]"
+ruff check .
+pytest
+```
+
+Set NVIDIA_API_KEY as an environment variable or repository secret before running inference. No key is required for the test suite.
 
 ## Important deployment note
 
