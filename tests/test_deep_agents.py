@@ -43,5 +43,64 @@ def test_deep_agent_factory_explains_missing_optional_dependency(monkeypatch):
         return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", guarded_import)
-    with pytest.raises(RuntimeError, match=r"\[deepagents\]"):
+    with pytest.raises(RuntimeError, match=r"\\[deepagents\\]"):
         create_readonly_deep_agent(model="injected-test-model")
+
+
+def test_installed_deepagents_builds_real_readonly_graph():
+    """Exercise the installed upstream package without model credentials or inference."""
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+
+    class ConstructionOnlyModel(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "research-swarm-construction-test"
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            return ChatResult(
+                generations=[ChatGeneration(message=AIMessage(content="construction test"))]
+            )
+
+    from deepagents import create_deep_agent
+    from deepagents.backends import StateBackend
+    from deepagents.middleware import FilesystemMiddleware
+
+    allowed = ["read_file", "ls", "glob", "grep"]
+    filesystem = FilesystemMiddleware(backend=StateBackend(), tools=allowed)
+    agent = create_deep_agent(
+        model=ConstructionOnlyModel(),
+        middleware=[filesystem],
+        system_prompt="Construction-only integration test.",
+    )
+
+    assert agent is not None
+    assert set(agent.get_graph().nodes) >= {"model", "tools"}
+    assert {tool.name for tool in filesystem.tools} == set(allowed)
+
+
+def test_installed_deepagents_readonly_factory_uses_real_package():
+    from langchain_core.language_models.chat_models import BaseChatModel
+    from langchain_core.messages import AIMessage
+    from langchain_core.outputs import ChatGeneration, ChatResult
+
+    class ConstructionOnlyModel(BaseChatModel):
+        @property
+        def _llm_type(self):
+            return "research-swarm-factory-test"
+
+        def bind_tools(self, tools, **kwargs):
+            return self
+
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            return ChatResult(
+                generations=[ChatGeneration(message=AIMessage(content="construction test"))]
+            )
+
+    agent = create_readonly_deep_agent(model=ConstructionOnlyModel())
+    assert agent is not None
+    assert set(agent.get_graph().nodes) >= {"model", "tools"}
