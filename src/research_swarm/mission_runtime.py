@@ -63,17 +63,32 @@ class MissionStore:
             f"ELSE 0 END ELSE 0 END"
         )
 
+    @staticmethod
+    def _diagnostic_smoke_predicate(column: str = "input_json") -> str:
+        """Identify explicitly tagged diagnostic missions, never user tasks."""
+        return (
+            f"CASE WHEN json_valid({column}) THEN "
+            f"CASE WHEN json_type({column})='object' THEN "
+            f"CASE WHEN json_type({column}, '$.kind')='text' "
+            f"THEN json_extract({column}, '$.kind')='smoke' ELSE 0 END "
+            f"ELSE 0 END ELSE 0 END"
+        )
+
     def quarantine_malformed_missions(self, *, now: int | None = None) -> int:
-        """Fail malformed queued/expired missions so they cannot poison the queue."""
+        """Quarantine malformed and diagnostic-only queued/expired missions."""
         timestamp = self._now(now)
         valid_task = self._valid_task_predicate()
+        diagnostic_smoke = self._diagnostic_smoke_predicate()
         rows = self.db._query(
             "UPDATE swarm_missions SET status='failed', "
-            "error='Quarantined: input_json must contain a non-empty task string.', "
+            "error=CASE "
+            f"WHEN ({valid_task})=1 AND ({diagnostic_smoke})=1 "
+            "THEN 'Quarantined: diagnostic smoke missions are not eligible for normal queue processing.' "
+            "ELSE 'Quarantined: input_json must contain a non-empty task string.' END, "
             "lease_owner=NULL, lease_token=NULL, lease_expires_at=NULL, "
             "version=version+1, updated_at=? "
             "WHERE (status='queued' OR (status='running' AND lease_expires_at<=?)) "
-            f"AND NOT ({valid_task}) RETURNING mission_id",
+            f"AND (NOT ({valid_task}) OR ({diagnostic_smoke})=1) RETURNING mission_id",
             (timestamp, timestamp),
         )
         return len(rows)

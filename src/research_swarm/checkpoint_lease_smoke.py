@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from datetime import UTC, datetime
 
 from research_swarm.mission_runtime import MissionStore
 from research_swarm.persistence import D1CheckpointSaver
@@ -14,14 +15,22 @@ def main() -> None:
     mission_id = f"checkpoint-lease-smoke-{suffix}"
     saver = D1CheckpointSaver()
     store = MissionStore(saver)
-    store.create_mission(mission_id, {"task": "checkpoint lease smoke"})
+    store.create_mission(mission_id, {"task": "checkpoint lease smoke", "kind": "smoke"})
     first = store.claim_mission(mission_id, "smoke-worker-a", lease_seconds=90)
     config = {"configurable": {"thread_id": mission_id}}
 
     with saver.lease_context(mission_id, "smoke-worker-a", first["lease_token"]):
         first_config = saver.put(
             config,
-            {"id": f"checkpoint-a-{suffix}", "channel_values": {"value": "worker-a"}},
+            {
+                "v": 2,
+                "id": f"checkpoint-a-{suffix}",
+                "ts": datetime.now(UTC).isoformat(),
+                "channel_values": {"value": "worker-a"},
+                "channel_versions": {"value": 1},
+                "versions_seen": {},
+                "pending_sends": [],
+            },
             {"source": "live-d1-lease-smoke"},
             {},
         )
@@ -40,7 +49,15 @@ def main() -> None:
         try:
             saver.put(
                 first_config,
-                {"id": f"checkpoint-stale-{suffix}", "channel_values": {"value": "stale"}},
+                {
+                    "v": 2,
+                    "id": f"checkpoint-stale-{suffix}",
+                    "ts": datetime.now(UTC).isoformat(),
+                    "channel_values": {"value": "stale"},
+                    "channel_versions": {"value": 2},
+                    "versions_seen": {},
+                    "pending_sends": [],
+                },
                 {"source": "stale-worker"},
                 {},
             )
@@ -61,7 +78,15 @@ def main() -> None:
     with saver.lease_context(mission_id, "smoke-worker-b", second["lease_token"]):
         current_config = saver.put(
             first_config,
-            {"id": f"checkpoint-b-{suffix}", "channel_values": {"value": "worker-b"}},
+            {
+                "v": 2,
+                "id": f"checkpoint-b-{suffix}",
+                "ts": datetime.now(UTC).isoformat(),
+                "channel_values": {"value": "worker-b"},
+                "channel_versions": {"value": 2},
+                "versions_seen": {},
+                "pending_sends": [],
+            },
             {"source": "live-d1-lease-smoke"},
             {},
         )
@@ -74,6 +99,13 @@ def main() -> None:
         raise RuntimeError("Current lease could not persist pending writes")
     if any(task_id == "task-stale" for task_id, _, _ in saved.pending_writes):
         raise RuntimeError("Stale worker pending writes were persisted")
+
+    store.finish_mission(
+        mission_id,
+        second["lease_owner"],
+        second["lease_token"],
+        {"smoke": "completed"},
+    )
 
     print("Live D1 checkpoint lease fencing passed: stale writes rejected, current writes persisted")
 
