@@ -143,6 +143,8 @@ class DockerAssignmentDispatcher:
             workspace_path = Path(tempfile.mkdtemp(
                 prefix=f"rs-{assignment_id[:10]}-", dir=self.workspace_root
             ))
+            # OpenHands Agent Server runs as an unprivileged UID inside Docker.
+            workspace_path.chmod(0o777)
         except Exception:
             EgressGateway._remove_host_firewall(bridge_interface, subnet)
             network.remove()
