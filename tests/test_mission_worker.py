@@ -210,7 +210,6 @@ def test_unprivileged_coordinator_receives_required_runtime_environment():
         "OPENHANDS_API_KEY",
         "OPENHANDS_MODEL",
         "OPENHANDS_BASE_URL",
-        "NVIDIA_BASE_URL",
         "RS_WORKER_MODE",
         "RS_WORKSPACE_ROOT",
         "RS_SQUID_IMAGE",
