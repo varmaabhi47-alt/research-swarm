@@ -40,6 +40,7 @@ def test_openhands_docker_workspace_executes_and_has_no_network_or_host_bypass()
     try:
         with tempfile.TemporaryDirectory(prefix="rs-openhands-test-") as directory:
             workspace_path = Path(directory)
+            workspace_path.chmod(0o777)
             with DockerWorkspace(
                 server_image=image,
                 network=network.name,
