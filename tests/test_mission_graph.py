@@ -149,3 +149,17 @@ def test_mission_graph_preserves_safe_nvidia_provider_diagnostics():
     assert "completion_tokens" in result["error"]
     assert "response_id_present=True" in result["error"]
     assert result.get("result") is None
+
+
+def test_mission_graph_redacts_credentials_from_specialist_diagnostics():
+    graph = build_graph(specialists={
+        "research": lambda objective: (_ for _ in ()).throw(
+            RuntimeError("request failed: Bearer abcdefghijklmnop nvapi-abcdefghijklmnop")
+        ),
+        "critic": lambda objective: {"risks": []},
+    })
+    result = graph.invoke("mission-redaction", "Research")
+    assert result["status"] == "failed"
+    assert "Bearer [REDACTED]" in result["error"]
+    assert "[REDACTED_KEY]" in result["error"]
+    assert "abcdefghijklmnop" not in result["error"]
