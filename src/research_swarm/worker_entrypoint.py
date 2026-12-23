@@ -13,7 +13,7 @@ def main() -> int:
     try:
         payload = json.loads(os.environ["RS_WORKER_PAYLOAD"])
         if not isinstance(payload, dict):
-            raise ValueError("Worker payload must be a JSON object")
+            raise TypeError("Worker payload must be a JSON object")
         task = payload["task"]
         start_url = payload["start_url"]
         domains = tuple(payload["allowed_domains"])
