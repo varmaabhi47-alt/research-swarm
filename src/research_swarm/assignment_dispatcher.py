@@ -164,6 +164,10 @@ class DockerAssignmentDispatcher:
                 volumes=[f"{workspace_path}:/workspace"],
                 detach_logs=False,
             ) as workspace:
+                self.supervisor.record_event(
+                    mission_id, assignment_id, str(workspace._container_id or assignment_id),
+                    {"kind": "openhands_container_started", "message": "OpenHands Agent Server is healthy"},
+                )
                 agent = create_coding_agent()
                 conversation = Conversation(
                     agent=agent,
@@ -225,6 +229,13 @@ class DockerAssignmentDispatcher:
                     pass
             EgressGateway._remove_host_firewall(bridge_interface, subnet)
             network.remove()
+            try:
+                self.supervisor.record_event(
+                    mission_id, assignment_id, assignment_id,
+                    {"kind": "openhands_cleaned", "message": "OpenHands workspace container and network cleaned"},
+                )
+            except Exception:
+                pass
             for child in workspace_path.iterdir():
                 if child.is_file() or child.is_symlink():
                     child.unlink(missing_ok=True)
