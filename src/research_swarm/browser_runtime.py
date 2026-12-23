@@ -26,8 +26,7 @@ def create_browser_agent(task: str, start_url: str, allowed_domains: tuple[str, 
         raise RuntimeError("OPENHANDS_API_KEY and OPENHANDS_MODEL are required")
 
     try:
-        from browser_use import Agent, Browser
-        from browser_use.llm import ChatOpenAI
+        from browser_use import Agent, Browser, ChatOpenAI
     except ImportError as exc:
         raise RuntimeError(
             "Install the pinned browser worker dependencies in the separate browser image."
@@ -38,22 +37,25 @@ def create_browser_agent(task: str, start_url: str, allowed_domains: tuple[str, 
         llm_options["base_url"] = base_url
     llm = ChatOpenAI(**llm_options)
     browser = Browser(
+        "chromium",
         headless=True,
         allowed_domains=list(grant.allowed_domains),
-        chromium_sandbox=True,
+        block_ip_addresses=True,
     )
-    return Agent(task=f"Start at {start_url}. {task}", llm=llm, browser=browser)
+    return Agent(
+        task=f"Start at {start_url}. {task}",
+        llm=llm,
+        browser=browser,
+    )
 
 
 def run_browser_task(task: str, start_url: str, allowed_domains: tuple[str, ...]) -> str:
     """Execute one browser task and always close its local browser session."""
     agent = create_browser_agent(task, start_url, allowed_domains)
     try:
-        result = agent.run_sync()
-        if not result.is_done() or result.is_successful() is False:
+        result = agent.run_sync(max_steps=20, timeout=300)
+        if not result.success:
             raise RuntimeError("Browser task did not complete successfully")
         return str(result.final_result())
     finally:
-        browser = getattr(agent, "browser", None)
-        if browser is not None:
-            browser.stop()
+        agent.close_sync()
