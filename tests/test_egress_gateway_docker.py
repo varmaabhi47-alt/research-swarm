@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import os
-import socket
 import socketserver
 import threading
 
@@ -44,7 +43,6 @@ def test_internal_network_and_squid_block_direct_egress_disallowed_domains_and_p
         lease_owner="egress-test-worker", lease_token=token,
     )
     script = r'''
-import json
 import os
 import socket
 import urllib.request

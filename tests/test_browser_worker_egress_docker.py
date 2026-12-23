@@ -1,7 +1,6 @@
 """Exercise the actual Browser Use worker image's Chromium proxy route in Docker."""
 from __future__ import annotations
 
-import json
 import os
 
 import pytest
@@ -39,7 +38,6 @@ def test_chromium_uses_squid_proxy_and_cannot_bypass_it():
     )
     script = r'''
 import json
-import socket
 from playwright.sync_api import sync_playwright
 
 proxy = "http://egress-proxy:3128"
