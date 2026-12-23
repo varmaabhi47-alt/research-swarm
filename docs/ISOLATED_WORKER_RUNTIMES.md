@@ -30,7 +30,7 @@ Browser Use workers are attached to a per-assignment Docker bridge created with 
 
 The trusted host also installs two scoped iptables rules for the worker bridge:
 
-1. `INPUT`: deny worker-subnet traffic to host services.
+1. `INPUT`: allow only established return traffic for host-initiated connections (needed for the OpenHands Agent Server API), then deny new worker-subnet connections to host services.
 2. `DOCKER-USER`: deny forwarded traffic from the worker subnet to destinations outside that subnet.
 
 Squid then permits only the assignment's exact allowed domains and the configured model API host. It denies private, loopback, link-local, carrier-grade NAT, reserved, and IPv6 local destinations after name resolution. This prevents a permitted hostname from being used to reach a private address through DNS rebinding. The browser's own domain restrictions are an additional navigation guard, not the network security boundary.
