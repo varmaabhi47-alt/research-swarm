@@ -8,7 +8,6 @@ network request; inference occurs only when the returned model is invoked.
 import os
 from dataclasses import dataclass
 
-
 DEFAULT_NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
 
 
