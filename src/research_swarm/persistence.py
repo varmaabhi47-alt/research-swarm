@@ -268,11 +268,13 @@ class D1CheckpointSaver(BaseCheckpointSaver):
             kind, blob = self._blob(self.serde.dumps_typed(value))
             statements.append(
                 (
-                    "INSERT INTO swarm_checkpoint_writes "
-                    "(thread_id, checkpoint_ns, checkpoint_id, task_id, task_path, idx, channel, type, value) "
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                    "ON CONFLICT(thread_id, checkpoint_ns, checkpoint_id, task_id, idx) DO UPDATE SET "
-                    "channel=excluded.channel, type=excluded.type, value=excluded.value",
+                    (
+                        "INSERT INTO swarm_checkpoint_writes "
+                        "(thread_id, checkpoint_ns, checkpoint_id, task_id, task_path, idx, channel, type, value) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(thread_id, checkpoint_ns, checkpoint_id, task_id, idx) DO UPDATE SET "
+                        "channel=excluded.channel, type=excluded.type, value=excluded.value"
+                    ),
                     (
                         configurable["thread_id"],
                         configurable.get("checkpoint_ns", ""),
