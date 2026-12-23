@@ -1,6 +1,4 @@
 -- Transactional mission runtime invariants. Apply after 0001_runtime.sql.
-ALTER TABLE swarm_approvals ADD COLUMN consumed_at INTEGER;
-
 CREATE TRIGGER IF NOT EXISTS swarm_mission_created_event
 AFTER INSERT ON swarm_missions
 BEGIN
@@ -54,3 +52,24 @@ BEGIN
     AND approval_key=json_extract(NEW.result_json,'$.approval_key')
     AND status='approved' AND consumed_at IS NULL;
 END;
+
+CREATE TRIGGER IF NOT EXISTS swarm_approval_requested
+AFTER INSERT ON swarm_approvals
+WHEN NEW.status='pending'
+BEGIN
+  UPDATE swarm_missions SET status='waiting_approval',
+    lease_owner=NULL, lease_expires_at=NULL,
+    version=version+1, updated_at=NEW.created_at
+  WHERE mission_id=NEW.mission_id AND status IN ('queued','running');
+END;
+
+CREATE TRIGGER IF NOT EXISTS swarm_approval_resolved
+AFTER UPDATE OF status ON swarm_approvals
+WHEN OLD.status='pending' AND NEW.status IN ('approved','rejected','expired')
+BEGIN
+  UPDATE swarm_missions SET
+    status=CASE WHEN NEW.status='approved' THEN 'queued' ELSE 'cancelled' END,
+    version=version+1, updated_at=COALESCE(NEW.decided_at,NEW.created_at)
+  WHERE mission_id=NEW.mission_id AND status='waiting_approval';
+END;
+
