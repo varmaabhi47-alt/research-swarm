@@ -6,9 +6,6 @@ from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("openhands.sdk")
-pytest.importorskip("openhands.workspace")
-
 from research_swarm.assignment_dispatcher import DockerAssignmentDispatcher
 from research_swarm.egress_gateway import EgressGateway
 from research_swarm.runtime_supervisor import DockerWorkerSupervisor
@@ -117,6 +114,8 @@ class FakeConversation:
 def test_openhands_lifecycle_callbacks_are_persisted_with_active_d1_lease(
     monkeypatch, tmp_path
 ):
+    pytest.importorskip("openhands.sdk")
+    pytest.importorskip("openhands.workspace")
     import openhands.sdk
     import openhands.workspace
     import research_swarm.coding_runtime
