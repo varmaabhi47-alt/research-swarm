@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import os
 import re
 import tempfile
@@ -49,6 +50,7 @@ class DockerAssignmentDispatcher:
         openhands_server_image: str,
         workspace_root: str,
         browser_timeout: int = 600,
+        openhands_timeout: int = 900,
     ) -> None:
         for image, name in (
             (browser_image, "Browser Use"),
@@ -65,6 +67,7 @@ class DockerAssignmentDispatcher:
         self.squid_image = squid_image
         self.openhands_server_image = openhands_server_image
         self.browser_timeout = browser_timeout
+        self.openhands_timeout = openhands_timeout
         self._active_lease: tuple[str, str, str] | None = None
 
     def bind_lease(self, mission_id: str, worker_id: str, lease_token: str) -> None:
@@ -136,9 +139,14 @@ class DockerAssignmentDispatcher:
             raise RuntimeError("OpenHands workspace requires an IPv4 internal-only network")
         bridge_interface = "br-" + network.id[:12]
         EgressGateway._install_host_firewall(bridge_interface, subnet)
-        workspace_path = Path(tempfile.mkdtemp(
-            prefix=f"rs-{assignment_id[:10]}-", dir=self.workspace_root
-        ))
+        try:
+            workspace_path = Path(tempfile.mkdtemp(
+                prefix=f"rs-{assignment_id[:10]}-", dir=self.workspace_root
+            ))
+        except Exception:
+            EgressGateway._remove_host_firewall(bridge_interface, subnet)
+            network.remove()
+            raise
         conversation = None
         event_count = 0
 
@@ -164,8 +172,18 @@ class DockerAssignmentDispatcher:
                 volumes=[f"{workspace_path}:/workspace"],
                 detach_logs=False,
             ) as workspace:
+                container_id = str(workspace._container_id or assignment_id)
+                docker_container = client.containers.get(container_id)
+                docker_container.update(
+                    mem_limit="2g",
+                    nano_cpus=2_000_000_000,
+                    pids_limit=256,
+                )
+                docker_container.reload()
+                if docker_container.attrs.get("HostConfig", {}).get("NetworkMode") != network.name:
+                    raise RuntimeError("OpenHands workspace escaped its internal-only network")
                 self.supervisor.record_event(
-                    mission_id, assignment_id, str(workspace._container_id or assignment_id),
+                    mission_id, assignment_id, container_id,
                     {"kind": "openhands_container_started", "message": "OpenHands Agent Server is healthy"},
                 )
                 agent = create_coding_agent()
@@ -180,7 +198,23 @@ class DockerAssignmentDispatcher:
                     + "\nReturn a concise final report. Separate observed evidence from "
                     + "assumptions; never invent citations or claim unperformed work."
                 )
-                conversation.run()
+                runner = threading.Thread(
+                    target=conversation.run,
+                    name=f"openhands-run-{assignment_id}",
+                    daemon=True,
+                )
+                runner.start()
+                runner.join(timeout=self.openhands_timeout)
+                if runner.is_alive():
+                    try:
+                        docker_container.kill()
+                    finally:
+                        runner.join(timeout=10)
+                    self.supervisor.record_event(
+                        mission_id, assignment_id, container_id,
+                        {"kind": "openhands_timeout", "message": f"Exceeded {self.openhands_timeout}s"},
+                    )
+                    raise TimeoutError(f"OpenHands assignment exceeded {self.openhands_timeout} seconds")
                 status = str(getattr(conversation.state.execution_status, "value", "unknown"))
                 if status != "finished":
                     raise RuntimeError(f"OpenHands ended in non-success state: {status}")
@@ -228,7 +262,10 @@ class DockerAssignmentDispatcher:
                 except Exception:
                     pass
             EgressGateway._remove_host_firewall(bridge_interface, subnet)
-            network.remove()
+            try:
+                network.remove()
+            except Exception:
+                pass
             try:
                 self.supervisor.record_event(
                     mission_id, assignment_id, assignment_id,
@@ -236,13 +273,14 @@ class DockerAssignmentDispatcher:
                 )
             except Exception:
                 pass
-            for child in workspace_path.iterdir():
-                if child.is_file() or child.is_symlink():
-                    child.unlink(missing_ok=True)
-                elif child.is_dir():
-                    import shutil
-                    shutil.rmtree(child, ignore_errors=True)
-            workspace_path.rmdir()
+            if workspace_path.exists():
+                for child in workspace_path.iterdir():
+                    if child.is_file() or child.is_symlink():
+                        child.unlink(missing_ok=True)
+                    elif child.is_dir():
+                        import shutil
+                        shutil.rmtree(child, ignore_errors=True)
+                workspace_path.rmdir()
 
     def _run_browser(
         self,
