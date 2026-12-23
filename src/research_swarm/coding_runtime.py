@@ -31,10 +31,11 @@ def create_coding_agent() -> Any:
 
     try:
         from pydantic import SecretStr
-        from openhands.sdk import Agent, LLM
+        from openhands.sdk import LLM, Agent
         from openhands.sdk.tool import Tool
         from openhands.tools.file_editor import FileEditorTool
         from openhands.tools.terminal import TerminalTool
+        from pydantic import SecretStr
     except ImportError as exc:
         raise RuntimeError(
             "Install the isolated Python 3.12 worker dependencies; "
