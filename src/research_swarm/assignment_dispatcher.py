@@ -20,6 +20,8 @@ from research_swarm.runtime_supervisor import DockerWorkerSupervisor, WorkerSpec
 _SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 logger = logging.getLogger(__name__)
 
+_OPENHANDS_WORKSPACE_START_LOCK = threading.Lock()
+
 
 def _event_text(event: Any) -> str:
     action = getattr(event, "action", None)
@@ -54,9 +56,6 @@ def _openhands_workspace(
     from openhands.workspace import DockerWorkspace
 
     docker_module = importlib.import_module("openhands.workspace.docker.workspace")
-    original_run_docker = docker_module._run_docker
-    original_wait_for_health = docker_module.DockerWorkspace._wait_for_health
-
     proxy_values = {
         "HTTP_PROXY": proxy_url,
         "HTTPS_PROXY": proxy_url,
@@ -70,83 +69,87 @@ def _openhands_workspace(
         key: os.environ.get(key) for key in proxy_keys
     }
 
-    def secure_run_docker(command, process_env):
-        command = list(command)
-        if command[:2] == ["docker", "run"]:
-            # An internal-only bridge has no default gateway, so Docker's
-            # published-port mapping is accepted but not reachable. Connect
-            # from the coordinator directly to the container's private IP.
-            index = 0
-            while index < len(command):
-                if command[index] == "-p":
-                    del command[index:index + 2]
-                else:
-                    index += 1
-            image_index = command.index(server_image)
-            security_and_proxy_flags = [
-                "--cap-drop=ALL",
-                "--security-opt=no-new-privileges:true",
-                "--pids-limit=256",
-                "--memory=2g",
-                "--cpus=2",
-            ]
-            for key, value in proxy_values.items():
-                security_and_proxy_flags.extend(["-e", f"{key}={value}"])
-            command[image_index:image_index] = security_and_proxy_flags
-        # The coordinator's /health and session-auth probes must connect
-        # directly to the loopback-published port, never through an inherited
-        # proxy. Proxy settings are injected only into the worker container.
-        env = dict(process_env)
-        for key in proxy_keys:
-            env.pop(key, None)
-        return original_run_docker(command, env)
+    # DockerWorkspace exposes its launcher hooks as module/class globals.
+    # Serialize only construction so concurrent assignments cannot wrap or
+    # restore each other's hooks; conversations still run concurrently.
+    with _OPENHANDS_WORKSPACE_START_LOCK:
+        original_run_docker = docker_module._run_docker
+        original_wait_for_health = docker_module.DockerWorkspace._wait_for_health
 
-    def wait_for_internal_container(self, *, timeout):
-        container = docker_client.containers.get(self._container_id)
-        container.reload()
-        network_config = (
-            container.attrs.get("NetworkSettings", {})
-            .get("Networks", {})
-            .get(network, {})
-        )
-        container_ip = network_config.get("IPAddress")
-        if not container_ip:
-            raise RuntimeError(
-                "OpenHands container has no IPv4 address on its internal egress network"
+        def secure_run_docker(command, process_env):
+            command = list(command)
+            if command[:2] == ["docker", "run"]:
+                # An internal-only bridge has no default gateway, so Docker's
+                # published-port mapping is accepted but not reachable.
+                # Connect from the coordinator to the worker's private IP.
+                index = 0
+                while index < len(command):
+                    if command[index] == "-p":
+                        del command[index:index + 2]
+                    else:
+                        index += 1
+                image_index = command.index(server_image)
+                security_and_proxy_flags = [
+                    "--cap-drop=ALL",
+                    "--security-opt=no-new-privileges:true",
+                    "--pids-limit=256",
+                    "--memory=2g",
+                    "--cpus=2",
+                ]
+                for key, value in proxy_values.items():
+                    security_and_proxy_flags.extend(["-e", f"{key}={value}"])
+                command[image_index:image_index] = security_and_proxy_flags
+            # Keep coordinator health/auth probes direct. Proxy settings are
+            # injected only into the worker container.
+            env = dict(process_env)
+            for key in proxy_keys:
+                env.pop(key, None)
+            return original_run_docker(command, env)
+
+        def wait_for_internal_container(self, *, timeout):
+            container = docker_client.containers.get(self._container_id)
+            container.reload()
+            network_config = (
+                container.attrs.get("NetworkSettings", {})
+                .get("Networks", {})
+                .get(network, {})
             )
-        object.__setattr__(self, "host", f"http://{container_ip}:8000")
-        return original_wait_for_health(self, timeout=timeout)
+            container_ip = network_config.get("IPAddress")
+            if not container_ip:
+                raise RuntimeError(
+                    "OpenHands container has no IPv4 address on its internal egress network"
+                )
+            object.__setattr__(self, "host", f"http://{container_ip}:8000")
+            return original_wait_for_health(self, timeout=timeout)
 
-    docker_module._run_docker = secure_run_docker
-    docker_module.DockerWorkspace._wait_for_health = wait_for_internal_container
-    for key in proxy_keys:
-        os.environ.pop(key, None)
+        docker_module._run_docker = secure_run_docker
+        docker_module.DockerWorkspace._wait_for_health = wait_for_internal_container
+        for key in proxy_keys:
+            os.environ.pop(key, None)
 
-    # Pass the session key explicitly: the SDK uses this exact value both in
-    # its authenticated client and in the Agent Server container environment.
-    session_api_key = (
-        os.environ.get("OH_SESSION_API_KEYS_0")
-        or os.environ.get("SESSION_API_KEY")
-        or secrets.token_urlsafe(32)
-    )
-
-    try:
-        return DockerWorkspace(
-            server_image=server_image,
-            api_key=session_api_key,
-            network=network,
-            volumes=[f"{workspace_path}:/workspace"],
-            forward_env=["DEBUG"],
-            detach_logs=False,
+        # The SDK uses this exact key for both its client and Agent Server.
+        session_api_key = (
+            os.environ.get("OH_SESSION_API_KEYS_0")
+            or os.environ.get("SESSION_API_KEY")
+            or secrets.token_urlsafe(32)
         )
-    finally:
-        docker_module._run_docker = original_run_docker
-        docker_module.DockerWorkspace._wait_for_health = original_wait_for_health
-        for key, original in original_env.items():
-            if original is None:
-                os.environ.pop(key, None)
-            else:
-                os.environ[key] = original
+        try:
+            return DockerWorkspace(
+                server_image=server_image,
+                api_key=session_api_key,
+                network=network,
+                volumes=[f"{workspace_path}:/workspace"],
+                forward_env=["DEBUG"],
+                detach_logs=False,
+            )
+        finally:
+            docker_module._run_docker = original_run_docker
+            docker_module.DockerWorkspace._wait_for_health = original_wait_for_health
+            for key, original in original_env.items():
+                if original is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = original
 
 
 
