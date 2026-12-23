@@ -70,6 +70,24 @@ class MissionStore:
         )
         return rows[0] if rows else None
 
+    def claim_mission(self, mission_id: str, worker_id: str, *, lease_seconds: int = 60,
+                     now: int | None = None) -> dict[str, Any]:
+        """Claim one known mission without consuming an unrelated queue item."""
+        if not worker_id or lease_seconds <= 0:
+            raise ValueError("worker_id and a positive lease_seconds are required")
+        timestamp = self._now(now)
+        lease_token = secrets.token_urlsafe(32)
+        rows = self.db._query(
+            "UPDATE swarm_missions SET status='running', lease_owner=?, lease_token=?, "
+            "lease_expires_at=?, version=version+1, updated_at=? "
+            "WHERE mission_id=? AND (status='queued' OR "
+            "(status='running' AND lease_expires_at<=?)) RETURNING *",
+            (worker_id, lease_token, timestamp + lease_seconds, timestamp, mission_id, timestamp),
+        )
+        if not rows:
+            raise MissionConflict("Mission is not queued or its existing lease is still live.")
+        return rows[0]
+
     def renew_lease(self, mission_id: str, worker_id: str, lease_token: str, *,
                     lease_seconds: int = 60, now: int | None = None) -> dict[str, Any]:
         if lease_seconds <= 0:
