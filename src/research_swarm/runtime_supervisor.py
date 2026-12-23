@@ -19,6 +19,9 @@ from typing import Any
 from research_swarm.mission_runtime import MissionStore
 
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+_SECRET_ASSIGNMENT = re.compile(r"(?i)\\b(api[_-]?key|token|authorization|password)\\b(\\s*[:=]\\s*|\\s+)([^\\s,;]+)")
+_BEARER_SECRET = re.compile(r"(?i)\\bBearer\\s+[^\\s,;]+")
+_PROVIDER_SECRET = re.compile(r"\\b(?:nvapi-|sk-)[A-Za-z0-9_-]{12,}\\b")
 
 
 @dataclass(frozen=True)
@@ -189,11 +192,15 @@ class DockerWorkerSupervisor:
         if not _SAFE_ID.fullmatch(assignment_id):
             raise ValueError("Invalid assignment_id")
         kind = str(event.get("kind") or event.get("type") or "worker_event")[:80]
+        message = str(event.get("message") or event.get("content") or "")[:4000]
+        message = _SECRET_ASSIGNMENT.sub(r"\1\2[REDACTED]", message)
+        message = _BEARER_SECRET.sub("Bearer [REDACTED]", message)
+        message = _PROVIDER_SECRET.sub("[REDACTED]", message)
         payload = {
             "assignment_id": assignment_id,
             "worker_id": worker_id[:128],
             "kind": kind,
-            "message": str(event.get("message") or event.get("content") or "")[:4000],
+            "message": message,
             "timestamp": int(time.time()),
         }
         self._emit(mission_id, "worker_activity", payload)
