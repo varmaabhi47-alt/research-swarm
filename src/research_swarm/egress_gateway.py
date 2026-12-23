@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import tempfile
 import hashlib
+import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -45,6 +46,7 @@ class EgressGateway:
             raise ValueError("Only exact DNS domain names are accepted by the egress gateway")
         entries = " ".join(f".{domain} {domain}" for domain in normalized)
         return f"""http_port 3128
+pid_filename /tmp/squid.pid
 acl Safe_ports port 80 443
 acl SSL_ports port 443
 acl CONNECT method CONNECT
@@ -71,6 +73,7 @@ via off
             config.write(self._config(domains))
             config.flush()
             config.close()
+            os.chmod(path, 0o644)
             network = self.client.networks.create(
                 name=f"rs-egress-{assignment_id[:12]}",
                 driver="bridge",
@@ -100,6 +103,7 @@ via off
                         "/var/spool/squid": "rw,noexec,nosuid,size=64m,uid=13,gid=13",
                         "/var/log/squid": "rw,noexec,nosuid,size=16m,uid=13,gid=13",
                         "/tmp": "rw,noexec,nosuid,size=16m,uid=13,gid=13",
+                        "/var/cache/squid": "rw,noexec,nosuid,size=32m,uid=13,gid=13",
                     },
                     volumes={str(path): {"bind": "/etc/squid/squid.conf", "mode": "ro"}},
                     labels={
