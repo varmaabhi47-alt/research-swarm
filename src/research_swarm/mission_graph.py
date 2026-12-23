@@ -173,7 +173,7 @@ class MissionGraph:
                 name = str(item.get("specialist", "unknown"))[:80]
                 detail = str(item.get("error", "unspecified failure"))[:1200]
                 detail = re.sub(
-                    r"(?i)bearer\\s+[A-Za-z0-9._~+/=-]+",
+                    r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+",
                     "Bearer [REDACTED]",
                     detail,
                 )
