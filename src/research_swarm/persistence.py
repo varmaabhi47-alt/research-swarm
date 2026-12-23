@@ -7,12 +7,12 @@ as server-side environment variables. No database password is involved.
 from __future__ import annotations
 
 import asyncio
-import contextvars
-import time
-from contextlib import contextmanager
 import base64
+import contextvars
 import json
 import os
+import time
+from contextlib import contextmanager
 import urllib.error
 import urllib.request
 from collections.abc import AsyncIterator, Iterator, Sequence
@@ -115,7 +115,7 @@ class D1CheckpointSaver(BaseCheckpointSaver):
         return payload.get("result") or []
 
     def _query(self, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
-        results = self._request({"sql": sql, "params": [str(p) for p in params]})
+        results = self._request({"sql": sql, "params": list(params)})
         return results[0].get("results", []) if results else []
 
     def _query_batch(
@@ -125,7 +125,7 @@ class D1CheckpointSaver(BaseCheckpointSaver):
         if not statements:
             return []
         batch = [
-            {"sql": sql, "params": [str(value) for value in params]}
+            {"sql": sql, "params": list(params)}
             for sql, params in statements
         ]
         results = self._request({"batch": batch})
