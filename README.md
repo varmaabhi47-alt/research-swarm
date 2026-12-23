@@ -40,3 +40,8 @@ GitHub Pages is static hosting and GitHub Actions jobs are bounded, quota-limite
 ## License
 
 The repository's own license and every upstream dependency's license must be reviewed before redistribution or vendoring. See the open-source review document.
+
+
+## Isolated worker runtimes
+
+Research Swarm can dispatch every mission assignment into a disposable OpenHands or Browser Use worker. See [Isolated Worker Runtimes](docs/ISOLATED_WORKER_RUNTIMES.md) for the open-source component choices, egress enforcement, D1 lifecycle, runtime configuration, and Docker integration tests.
