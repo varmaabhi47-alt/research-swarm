@@ -3,6 +3,7 @@ import threading
 import time
 from pathlib import Path
 
+from research_swarm.mission_graph import MissionGraph
 from research_swarm.mission_runtime import MissionStore
 from research_swarm.mission_worker import MissionWorker
 from research_swarm.persistence import D1CheckpointSaver
@@ -109,5 +110,68 @@ def test_worker_does_not_claim_when_queue_empty():
             store=store, graph=FakeGraph(), worker_id="worker-a"
         )
         assert worker.run_once() is None
+    finally:
+        connection.close()
+
+
+
+def test_worker_resumes_from_last_completed_graph_node_after_worker_crash():
+    store, connection = build_store()
+    try:
+        saver = store.db
+        planner_calls = []
+        specialist_calls = []
+        synthesis_calls = []
+
+        def planner(task):
+            planner_calls.append(task)
+            return [{"specialist": "researcher", "objective": task}]
+
+        def specialist(task):
+            specialist_calls.append(task)
+            return {"evidence": ["source-1"], "finding": "supported"}
+
+        def synthesizer(task, outputs):
+            synthesis_calls.append(task)
+            if len(synthesis_calls) == 1:
+                raise RuntimeError("simulated process interruption")
+            return {"answer": "recovered"}
+
+        graph = MissionGraph(
+            planner=planner,
+            specialists={"researcher": specialist},
+            synthesizer=synthesizer,
+            checkpointer=saver,
+        )
+        store.create_mission("recover-me", {"task": "study battery chemistry"})
+        first = store.claim_mission(
+            "recover-me", "worker-crashed", lease_seconds=1
+        )
+        try:
+            with saver.lease_context(
+                "recover-me", "worker-crashed", first["lease_token"]
+            ):
+                graph.invoke("recover-me", "study battery chemistry")
+        except RuntimeError as exc:
+            assert "simulated process interruption" in str(exc)
+        else:
+            raise AssertionError("simulated interruption did not occur")
+
+        time.sleep(1.1)
+        result = MissionWorker(
+            store=store,
+            graph=graph,
+            worker_id="worker-recovered",
+            lease_seconds=10,
+            heartbeat_interval=0.1,
+        ).run_once()
+
+        assert result["status"] == "completed"
+        assert planner_calls == ["study battery chemistry"]
+        assert specialist_calls == ["study battery chemistry"]
+        assert synthesis_calls == [
+            "study battery chemistry", "study battery chemistry"
+        ]
+        assert store.get_mission("recover-me")["status"] == "completed"
     finally:
         connection.close()
