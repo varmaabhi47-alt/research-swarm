@@ -6,7 +6,7 @@ Autonomous multi-agent research and orchestration platform.
 
 ## Project status
 
-The repository includes a checkpointed LangGraph mission graph, NVIDIA structured-output planner/specialist/synthesizer adapters, a Cloudflare D1 checkpoint adapter, transactional mission lifecycle primitives, and a lease-managed worker that claims queued missions, renews its lease during graph execution, and records terminal outcomes. Offline tests cover the worker lifecycle and lease heartbeat. Checkpoint persistence is not yet fenced against a concurrently reclaimed stale worker; end-to-end crash recovery therefore remains incomplete. Live NVIDIA inference has not been validated by CI. Research/tool integrations, coding runtime and dashboard are still under development. This is not production-ready yet.
+The repository includes a checkpointed LangGraph mission graph, NVIDIA structured-output planner/specialist/synthesizer adapters, a Cloudflare D1 checkpoint adapter, transactional mission lifecycle primitives, and a lease-managed worker that claims queued missions, renews its lease during graph execution, and records terminal outcomes. Offline tests cover the worker lifecycle, lease heartbeat, stale/expired checkpoint-write rejection, and resumption from the last completed LangGraph node after a simulated worker interruption. The lease-fencing SQL is exercised against SQLite in CI; a live Cloudflare D1 recovery smoke test is still required before production use. Live NVIDIA inference has not been validated by CI. Research/tool integrations, coding runtime and dashboard are still under development. This is not production-ready yet.
 
 ## Start here
 
