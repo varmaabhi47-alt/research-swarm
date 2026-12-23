@@ -2,16 +2,20 @@
 
 Autonomous multi-agent research and orchestration platform.
 
-**Principles:** open-source-first integration, zero-cost deployment target, web dashboard only, configurable NVIDIA model access, and explicit approval for sensitive or irreversible actions.
+**Principles:** open-source-first integration, zero-cost deployment target, web dashboard only, configurable NVIDIA model access, durable mission state, and explicit approval for sensitive or irreversible actions.
 
 ## Project status
 
-This repository is in the architecture and open-source evaluation phase. No agent runtime or production deployment is claimed to exist yet.
+The repository has a minimal Python runtime foundation, an official NVIDIA model adapter, a Cloudflare D1 LangGraph checkpoint adapter, and transactional mission primitives for queue claims, lease fencing, approvals, ordered events and external-effect idempotency. The full agent runtime, dashboard and end-to-end lifecycle are still under development; this is not production-ready yet.
 
 ## Start here
 
 - [Proposed architecture](docs/ARCHITECTURE.md)
 - [Open-source foundation review](docs/OPEN_SOURCE_STACK.md)
+- [Integration decisions and gates](docs/INTEGRATION_DECISIONS.md)
+- [Database schema](docs/DB_SCHEMA.md)
+- [Persistence setup](docs/PERSISTENCE.md)
+- [NVIDIA model provider](docs/MODEL_PROVIDER.md)
 
 ## Scope
 
@@ -31,7 +35,7 @@ This repository is in the architecture and open-source evaluation phase. No agen
 
 ## Important deployment note
 
-GitHub Pages is static hosting and GitHub Actions jobs are bounded, quota-limited runs. This setup is not an always-on backend. Any future persistent service or database must pass a free-tier and security review before adoption.
+GitHub Pages is static hosting and GitHub Actions jobs are bounded, quota-limited runs. This setup is not an always-on backend. Cloudflare Free has finite quotas; monitor usage and do not upgrade automatically.
 
 ## License
 
