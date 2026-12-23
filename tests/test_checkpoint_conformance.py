@@ -17,6 +17,9 @@ async def d1_checkpointer():
     lock = threading.Lock()
     schema = Path("migrations/0001_runtime.sql").read_text(encoding="utf-8")
     connection.executescript(schema)
+    connection.executescript(
+        Path("migrations/0002_mission_runtime.sql").read_text(encoding="utf-8")
+    )
     saver = D1CheckpointSaver("test-token", "test-account", "test-database")
 
     def query(sql, params=()):
