@@ -1,7 +1,6 @@
 """Real-daemon integration tests; run only on a disposable Docker host."""
 from __future__ import annotations
 
-import hashlib
 import os
 
 import docker
@@ -34,6 +33,7 @@ def docker_runtime(tmp_path):
     supervisor = DockerWorkerSupervisor(store=store, docker_client=client)
     workspace = tmp_path / "workspace"
     workspace.mkdir()
+    workspace.chmod(0o777)
     yield client, store, supervisor, workspace, image
     for container in client.containers.list(
         all=True, filters={"label": "research-swarm.managed=true"}
