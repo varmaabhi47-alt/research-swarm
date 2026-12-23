@@ -49,6 +49,9 @@ def sqlite_backed_saver(monkeypatch):
     connection.row_factory = sqlite3.Row
     schema = Path("migrations/0001_runtime.sql").read_text(encoding="utf-8")
     connection.executescript(schema)
+    connection.executescript(
+        Path("migrations/0002_mission_runtime.sql").read_text(encoding="utf-8")
+    )
 
     saver = D1CheckpointSaver("token", "account", "database")
 
@@ -222,3 +225,59 @@ def test_async_checkpoint_methods_round_trip(sqlite_backed_saver):
         assert await saver.aget_tuple(saved) is None
 
     asyncio.run(exercise())
+
+
+
+def test_checkpoint_writes_reject_stale_mission_lease(sqlite_backed_saver):
+    from research_swarm.mission_runtime import MissionStore
+
+    saver = sqlite_backed_saver
+    store = MissionStore(saver)
+    store.create_mission("lease-thread", {"task": "test"})
+    first = store.claim_mission("lease-thread", "worker-a", lease_seconds=10, now=100)
+    config = {"configurable": {"thread_id": "lease-thread"}}
+    with saver.lease_context("lease-thread", "worker-a", first["lease_token"]):
+        saved = saver.put(config, _checkpoint("0001", "owned"), {}, {})
+        saver.put_writes(saved, [("answer", "first")], "task-a")
+
+    second = store.claim_mission("lease-thread", "worker-b", lease_seconds=10, now=111)
+    assert second["lease_token"] != first["lease_token"]
+    with saver.lease_context("lease-thread", "worker-a", first["lease_token"]):
+        with pytest.raises(RuntimeError, match="lease is no longer current"):
+            saver.put(saved, _checkpoint("0002", "stale"), {}, {})
+        with pytest.raises(RuntimeError, match="lease is no longer current"):
+            saver.put_writes(saved, [("answer", "stale")], "task-b")
+
+    with saver.lease_context("lease-thread", "worker-b", second["lease_token"]):
+        current = saver.put(saved, _checkpoint("0002", "current"), {}, {})
+        saver.put_writes(current, [("answer", "current")], "task-c")
+    loaded = saver.get_tuple(current)
+    assert loaded is not None
+    assert loaded.checkpoint["channel_values"]["value"] == "current"
+    assert ("task-c", "answer", "current") in loaded.pending_writes
+    assert ("task-b", "answer", "stale") not in loaded.pending_writes
+
+
+def test_checkpoint_lease_context_rejects_wrong_thread(sqlite_backed_saver):
+    saver = sqlite_backed_saver
+    with saver.lease_context("mission-a", "worker-a", "token-a"):
+        with pytest.raises(RuntimeError, match="does not match"):
+            saver.put(
+                {"configurable": {"thread_id": "mission-b"}},
+                _checkpoint("0001", "wrong thread"), {}, {},
+            )
+
+
+def test_expired_lease_cannot_write_checkpoint(sqlite_backed_saver):
+    from research_swarm.mission_runtime import MissionStore
+
+    saver = sqlite_backed_saver
+    store = MissionStore(saver)
+    store.create_mission("expired-thread", {"task": "test"})
+    claim = store.claim_mission("expired-thread", "worker-a", lease_seconds=2, now=100)
+    with saver.lease_context("expired-thread", "worker-a", claim["lease_token"]):
+        with pytest.raises(RuntimeError, match="lease is no longer current"):
+            saver.put(
+                {"configurable": {"thread_id": "expired-thread"}},
+                _checkpoint("0001", "expired"), {}, {},
+            )
