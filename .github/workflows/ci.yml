@@ -70,12 +70,19 @@ jobs:
           cache: pip
 
       - name: Install isolated coding runtime
-        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev,coding-runtime]"
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev,coding-runtime,runtime-supervisor]"
 
-      - name: Verify coding adapter and policy
+      - name: Pull and pin the OpenHands Agent Server image
+        run: |
+          docker pull ghcr.io/openhands/agent-server:latest-python
+          IMAGE="$(docker image inspect ghcr.io/openhands/agent-server:latest-python --format '{{index .RepoDigests 0}}')"
+          test -n "$IMAGE"
+          echo "RS_OPENHANDS_TEST_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Verify coding adapter, policy and real DockerWorkspace
         run: |
           python -m compileall -q src/research_swarm
-          pytest tests/test_runtime_policy.py
+          pytest tests/test_runtime_policy.py tests/test_openhands_workspace_docker.py
 
   browser-runtime:
     runs-on: ubuntu-latest
