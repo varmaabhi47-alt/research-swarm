@@ -4,6 +4,8 @@ from __future__ import annotations
 import tempfile
 import hashlib
 import os
+import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -17,8 +19,11 @@ class EgressSession:
     gateway: Any
     config_path: Path
     proxy_url: str
+    bridge_interface: str
+    subnet: str
 
     def close(self) -> None:
+        EgressGateway._remove_host_firewall(self.bridge_interface, self.subnet)
         try:
             self.gateway.remove(force=True, v=True)
         finally:
@@ -36,6 +41,38 @@ class EgressGateway:
             raise ValueError("Squid gateway image must be pinned by immutable digest")
         self.client = docker_client
         self.image = image
+
+    @staticmethod
+    def _iptables(*args: str, check: bool = True) -> subprocess.CompletedProcess:
+        binary = shutil.which("iptables")
+        if not binary:
+            raise RuntimeError("iptables is required for enforced worker egress isolation")
+        command = [binary, *args]
+        if hasattr(os, "geteuid") and os.geteuid() != 0:
+            sudo = shutil.which("sudo")
+            if not sudo:
+                raise RuntimeError("Root or passwordless sudo is required for egress firewall rules")
+            command.insert(0, sudo)
+        return subprocess.run(command, check=check, capture_output=True, text=True, timeout=5)
+
+    @classmethod
+    def _install_host_firewall(cls, bridge_interface: str, subnet: str) -> None:
+        input_rule = ["-i", bridge_interface, "-s", subnet, "-j", "DROP"]
+        forward_rule = ["-i", bridge_interface, "-s", subnet, "!", "-d", subnet, "-j", "DROP"]
+        for chain, rule in (("INPUT", input_rule), ("DOCKER-USER", forward_rule)):
+            exists = cls._iptables("-C", chain, *rule, check=False)
+            if exists.returncode != 0:
+                cls._iptables("-I", chain, "1", *rule)
+
+    @classmethod
+    def _remove_host_firewall(cls, bridge_interface: str, subnet: str) -> None:
+        input_rule = ["-i", bridge_interface, "-s", subnet, "-j", "DROP"]
+        forward_rule = ["-i", bridge_interface, "-s", subnet, "!", "-d", subnet, "-j", "DROP"]
+        for chain, rule in (("INPUT", input_rule), ("DOCKER-USER", forward_rule)):
+            try:
+                cls._iptables("-D", chain, *rule, check=False)
+            except Exception:
+                pass
 
     @staticmethod
     def _config(domains: tuple[str, ...]) -> str:
