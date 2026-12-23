@@ -9,7 +9,8 @@ from __future__ import annotations
 import json
 import logging
 import os
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from research_swarm.runtime_policy import browser_grant, validate_browser_url
 
@@ -65,7 +66,7 @@ class _ProgressHandler(logging.Handler):
                 "message": self.format(record)[:1000],
                 "timestamp": int(record.created),
             })
-        except Exception:
+        except (TypeError, ValueError, OSError):
             self.handleError(record)
 
 

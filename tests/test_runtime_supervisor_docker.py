@@ -78,7 +78,7 @@ def test_real_container_timeout_forces_cleanup(docker_runtime):
     container = supervisor.provision(
         make_spec(workspace, image, "timeout", ("python", "-c", "import time; time.sleep(60)"))
     )
-    with pytest.raises(Exception):
+    with pytest.raises(TimeoutError):
         supervisor.wait_and_cleanup(
             container, mission_id="docker-ci-mission", assignment_id="timeout", timeout=1
         )
