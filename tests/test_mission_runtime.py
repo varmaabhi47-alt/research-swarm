@@ -47,20 +47,25 @@ def test_expired_lease_can_be_reclaimed_and_old_owner_fenced(store):
     second = store.claim_next("worker-b", lease_seconds=10, now=111)
     assert first["lease_owner"] == "worker-a"
     assert second["lease_owner"] == "worker-b"
+    assert first["lease_token"] != second["lease_token"]
     with pytest.raises(MissionConflict, match="current live lease"):
-        store.finish_mission("m1", "worker-a", {}, now=112)
-    assert store.finish_mission("m1", "worker-b", {"ok": True}, now=112)["status"] == "completed"
+        store.finish_mission("m1", "worker-a", first["lease_token"], {}, now=112)
+    assert store.finish_mission(
+        "m1", "worker-b", second["lease_token"], {"ok": True}, now=112
+    )["status"] == "completed"
 
 
 def test_lease_renewal_requires_live_owner(store):
     store.create_mission("m1", {}, now=100)
-    store.claim_next("worker-a", lease_seconds=10, now=101)
-    renewed = store.renew_lease("m1", "worker-a", lease_seconds=30, now=105)
+    claim = store.claim_next("worker-a", lease_seconds=10, now=101)
+    renewed = store.renew_lease(
+        "m1", "worker-a", claim["lease_token"], lease_seconds=30, now=105
+    )
     assert renewed["lease_expires_at"] == 135
     with pytest.raises(MissionConflict, match="Lease is expired"):
-        store.renew_lease("m1", "worker-b", now=106)
+        store.renew_lease("m1", "worker-b", claim["lease_token"], now=106)
     with pytest.raises(MissionConflict, match="Lease is expired"):
-        store.renew_lease("m1", "worker-a", now=135)
+        store.renew_lease("m1", "worker-a", claim["lease_token"], now=135)
 
 
 def test_approval_is_exact_action_bound_and_single_use(store):
@@ -100,9 +105,9 @@ def test_ambiguous_started_effect_fails_closed(store):
 
 def test_events_have_monotonic_sequence_for_each_transition(store):
     store.create_mission("m1", {}, now=100)
-    store.claim_next("worker-a", now=101)
-    store.renew_lease("m1", "worker-a", now=102)
-    store.finish_mission("m1", "worker-a", {"ok": True}, now=103)
+    claim = store.claim_next("worker-a", now=101)
+    store.renew_lease("m1", "worker-a", claim["lease_token"], now=102)
+    store.finish_mission("m1", "worker-a", claim["lease_token"], {"ok": True}, now=103)
     events = store.db._query(
         "SELECT sequence,event_type,payload_json FROM swarm_mission_events "
         "WHERE mission_id=? ORDER BY sequence", ("m1",)
