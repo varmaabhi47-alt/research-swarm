@@ -82,7 +82,7 @@ jobs:
       - name: Verify coding adapter, policy and real DockerWorkspace
         run: |
           python -m compileall -q src/research_swarm
-          pytest tests/test_runtime_policy.py tests/test_openhands_workspace_docker.py
+          pytest tests/test_runtime_policy.py tests/test_openhands_workspace_docker.py tests/test_assignment_dispatcher.py
 
   browser-runtime:
     runs-on: ubuntu-latest
