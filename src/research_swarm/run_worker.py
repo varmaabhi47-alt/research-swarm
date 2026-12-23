@@ -9,8 +9,8 @@ import socket
 import subprocess
 import sys
 import time
-from urllib.parse import urlsplit
 from typing import Any
+from urllib.parse import urlsplit
 
 from research_swarm.assignment_dispatcher import DockerAssignmentDispatcher
 from research_swarm.mission_runtime import MissionStore
@@ -35,7 +35,7 @@ def _verify_coordinator_egress_guard() -> None:
         if not executable or not sudo:
             raise RuntimeError("iptables, ip6tables and sudo are required")
         rule = ("-m", "owner", "--uid-owner", str(os.geteuid()), "!", "-o", "lo", "-j", "REJECT")
-        checked = subprocess.run([sudo, executable, "-C", "OUTPUT", *rule], capture_output=True, text=True, timeout=5)
+        checked = subprocess.run([sudo, executable, "-C", "OUTPUT", *rule], check=False, capture_output=True, text=True, timeout=5)
         if checked.returncode != 0:
             raise RuntimeError("Coordinator egress firewall rule is not installed")
 
