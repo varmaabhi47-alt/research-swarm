@@ -53,7 +53,7 @@ class RuntimeGrant:
 def _valid_domain_pattern(pattern: str) -> bool:
     if not pattern or len(pattern) > 253 or "/" in pattern or ":" in pattern:
         return False
-    candidate = pattern[2:] if pattern.startswith("*.") else pattern
+    candidate = pattern.removeprefix("*.")
     if candidate == "*":
         return False
     try:
