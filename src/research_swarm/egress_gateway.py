@@ -43,7 +43,7 @@ class EgressGateway:
         normalized = tuple(dict.fromkeys(domain.lower().rstrip(".") for domain in domains))
         if any(not _valid_domain_pattern(domain) or domain.startswith("*.") for domain in normalized):
             raise ValueError("Only exact DNS domain names are accepted by the egress gateway")
-        entries = "\n".join(f".{domain}\n{domain}" for domain in normalized)
+        entries = " ".join(f".{domain} {domain}" for domain in normalized)
         return f"""http_port 3128
 acl Safe_ports port 80 443
 acl SSL_ports port 443
@@ -94,7 +94,12 @@ via off
                     read_only=True,
                     cap_drop=["ALL"],
                     security_opt=["no-new-privileges:true"],
-                    tmpfs={"/var/spool/squid": "rw,noexec,nosuid,size=64m"},
+                    user="13:13",
+                    tmpfs={
+                        "/var/spool/squid": "rw,noexec,nosuid,size=64m,uid=13,gid=13",
+                        "/var/log/squid": "rw,noexec,nosuid,size=16m,uid=13,gid=13",
+                        "/tmp": "rw,noexec,nosuid,size=16m,uid=13,gid=13",
+                    },
                     volumes={str(path): {"bind": "/etc/squid/squid.conf", "mode": "ro"}},
                     labels={
                         "research-swarm.managed": "true",
