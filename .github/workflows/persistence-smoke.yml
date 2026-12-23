@@ -54,9 +54,12 @@ jobs:
                   raise SystemExit("D1 schema migration failed")
               return payload.get("result") or []
           query(pathlib.Path("migrations/0001_runtime.sql").read_text(encoding="utf-8"))
-          columns = query("PRAGMA table_info(swarm_approvals)")
-          if not any(row["name"] == "consumed_at" for row in columns[0].get("results", [])):
+          approval_columns = query("PRAGMA table_info(swarm_approvals)")
+          if not any(row["name"] == "consumed_at" for row in approval_columns[0].get("results", [])):
               query("ALTER TABLE swarm_approvals ADD COLUMN consumed_at INTEGER")
+          mission_columns = query("PRAGMA table_info(swarm_missions)")
+          if not any(row["name"] == "lease_token" for row in mission_columns[0].get("results", [])):
+              query("ALTER TABLE swarm_missions ADD COLUMN lease_token TEXT")
           query(pathlib.Path("migrations/0002_mission_runtime.sql").read_text(encoding="utf-8"))
           print("D1 schema and runtime triggers ready")
           PY
