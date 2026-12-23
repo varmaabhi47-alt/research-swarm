@@ -1,0 +1,222 @@
+"""Trusted supervisor for disposable coding and browser worker containers.
+
+Only this process receives Docker daemon access. Worker containers never receive
+the Docker socket, coordinator secrets, or each other's workspaces. Browser
+workers require a separately provisioned egress-filtered Docker network.
+"""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+from research_swarm.mission_runtime import MissionStore
+
+_SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+
+
+@dataclass(frozen=True)
+class WorkerSpec:
+    mission_id: str
+    assignment_id: str
+    kind: str
+    image: str
+    workspace_path: str | None = None
+    egress_network: str | None = None
+    memory_limit: str = "2g"
+    cpu_limit: float = 2.0
+    pids_limit: int = 256
+    runtime_seconds: int = 900
+
+    def validate(self) -> None:
+        for value, name in ((self.mission_id, "mission_id"),
+                            (self.assignment_id, "assignment_id")):
+            if not _SAFE_ID.fullmatch(value):
+                raise ValueError(f"Invalid {name}")
+        if self.kind not in {"coding", "browser"}:
+            raise ValueError("Worker kind must be coding or browser")
+        if not self.image or "@sha256:" not in self.image:
+            raise ValueError("Worker images must be pinned by immutable sha256 digest")
+        if not 0 < self.cpu_limit <= 4 or not 64 <= self.pids_limit <= 1024:
+            raise ValueError("Worker resource limits are outside permitted bounds")
+        if not 1 <= self.runtime_seconds <= 3600:
+            raise ValueError("Worker runtime must be between 1 and 3600 seconds")
+        if self.kind == "coding":
+            if not self.workspace_path:
+                raise ValueError("Coding worker requires an assigned workspace")
+            path = Path(self.workspace_path).resolve(strict=True)
+            if not path.is_dir():
+                raise ValueError("Coding workspace must be an existing directory")
+            if self.egress_network:
+                raise ValueError("Coding workers must have networking disabled")
+        else:
+            if self.workspace_path:
+                raise ValueError("Browser workers must not mount the coding workspace")
+            if not self.egress_network:
+                raise ValueError("Browser workers require an egress-filtered Docker network")
+
+
+class DockerWorkerSupervisor:
+    """Create, monitor, event, stop, and remove one container per assignment."""
+
+    def __init__(
+        self,
+        *,
+        store: MissionStore,
+        docker_client: Any | None = None,
+        event_sink: Callable[[str, dict[str, Any]], None] | None = None,
+    ) -> None:
+        self.store = store
+        self._client = docker_client
+        self.event_sink = event_sink
+
+    def _docker(self) -> Any:
+        if self._client is None:
+            try:
+                import docker
+            except ImportError as exc:
+                raise RuntimeError("Install the runtime-supervisor extra in the trusted host") from exc
+            self._client = docker.from_env()
+            self._client.ping()
+        return self._client
+
+    def _emit(self, mission_id: str, event_type: str, payload: dict[str, Any]) -> None:
+        safe_payload = json.loads(json.dumps(payload, default=str)) 
+        self.store.append_event(mission_id, event_type, safe_payload)
+        if self.event_sink:
+            self.event_sink(mission_id, {"type": event_type, **safe_payload})
+
+    def provision(self, spec: WorkerSpec, *, env: dict[str, str] | None = None) -> Any:
+        """Provision a hardened disposable container; no secrets are inherited."""
+        spec.validate()
+        if env and any(key.upper().startswith(("CLOUDFLARE_", "GITHUB_", "AWS_", "SSH_"))
+                       for key in env):
+            raise ValueError("Coordinator and infrastructure credentials cannot enter workers")
+        labels = {
+            "research-swarm.managed": "true",
+            "research-swarm.mission": spec.mission_id,
+            "research-swarm.assignment": spec.assignment_id,
+            "research-swarm.kind": spec.kind,
+        }
+        kwargs: dict[str, Any] = {
+            "image": spec.image,
+            "detach": True,
+            "init": True,
+            "read_only": True,
+            "user": "1000:1000",
+            "cap_drop": ["ALL"],
+            "security_opt": ["no-new-privileges:true"],
+            "mem_limit": spec.memory_limit,
+            "nano_cpus": int(spec.cpu_limit * 1_000_000_000),
+            "pids_limit": spec.pids_limit,
+            "network_mode": spec.egress_network if spec.kind == "browser" else "none",
+            "environment": dict(env or {}),
+            "labels": labels,
+            "tmpfs": {"/tmp": "rw,noexec,nosuid,size=256m"},
+            "detach": True,
+        }
+        if spec.kind == "coding":
+            kwargs["volumes"] = {
+                str(Path(spec.workspace_path).resolve(strict=True)): {
+                    "bind": "/workspace", "mode": "rw"
+                }
+            }
+        container = self._docker().containers.run(**kwargs)
+        try:
+            self._emit(spec.mission_id, "worker_provisioned", {
+                "assignment_id": spec.assignment_id, "worker_id": container.id,
+                "kind": spec.kind, "image": spec.image,
+                "runtime_seconds": spec.runtime_seconds,
+            })
+        except Exception:
+            container.stop(timeout=2)
+            container.remove(force=True)
+            raise
+        return container
+
+    def record_event(self, mission_id: str, assignment_id: str, worker_id: str,
+                     event: dict[str, Any]) -> None:
+        """Persist a bounded worker event without trusting its supplied identity."""
+        if not _SAFE_ID.fullmatch(assignment_id):
+            raise ValueError("Invalid assignment_id")
+        kind = str(event.get("kind") or event.get("type") or "worker_event")[:80]
+        payload = {
+            "assignment_id": assignment_id,
+            "worker_id": worker_id[:128],
+            "kind": kind,
+            "message": str(event.get("message") or event.get("content") or "")[:4000],
+            "timestamp": int(time.time()),
+        }
+        self._emit(mission_id, "worker_activity", payload)
+
+    def stream_agent_server_events(
+        self, *, mission_id: str, assignment_id: str, worker_id: str,
+        websocket_url: str, api_key: str, stop_event: threading.Event,
+        max_events: int = 10_000,
+    ) -> int:
+        """Relay OpenHands Agent Server WebSocket events into durable mission events."""
+        if not websocket_url.startswith("ws://127.0.0.1:") and not websocket_url.startswith("wss://"):
+            raise ValueError("Agent Server stream must use loopback or TLS")
+        try:
+            import websocket
+        except ImportError as exc:
+            raise RuntimeError("Install websocket-client in the trusted supervisor") from exc
+        ws = websocket.create_connection(
+            websocket_url, header=[f"X-Session-API-Key: {api_key}"], timeout=2,
+            enable_multithread=False,
+        )
+        count = 0
+        try:
+            while not stop_event.is_set() and count < max_events:
+                try:
+                    raw = ws.recv()
+                except websocket.WebSocketTimeoutException:
+                    continue
+                if not raw:
+                    break
+                try:
+                    event = json.loads(raw)
+                except (TypeError, json.JSONDecodeError):
+                    event = {"kind": "unparsed_event", "message": str(raw)}
+                if not isinstance(event, dict):
+                    event = {"kind": "worker_event", "message": str(event)}
+                self.record_event(mission_id, assignment_id, worker_id, event)
+                count += 1
+        finally:
+            ws.close()
+        return count
+
+    def wait_and_cleanup(self, container: Any, *, mission_id: str,
+                         assignment_id: str, timeout: int) -> dict[str, Any]:
+        """Wait within a hard wall-clock bound, capture status, then always remove."""
+        try:
+            result = container.wait(timeout=timeout)
+            logs = container.logs(stdout=True, stderr=True, tail=200)
+            status = container.attrs.get("State", {}).get("Status", "unknown")
+            exit_code = result.get("StatusCode") if isinstance(result, dict) else None
+            self._emit(mission_id, "worker_exited", {
+                "assignment_id": assignment_id, "worker_id": container.id,
+                "status": status, "exit_code": exit_code,
+                "log_tail": logs.decode("utf-8", errors="replace")[-8000:],
+            })
+            return {"status": status, "exit_code": exit_code}
+        finally:
+            try:
+                container.stop(timeout=3)
+            except Exception:
+                pass
+            container.remove(force=True, v=True)
+
+    def cancel(self, container: Any, *, mission_id: str, assignment_id: str) -> None:
+        """Terminate a worker and remove its container and anonymous volumes."""
+        try:
+            container.stop(timeout=2)
+        finally:
+            container.remove(force=True, v=True)
+            self._emit(mission_id, "worker_cancelled", {
+                "assignment_id": assignment_id, "worker_id": container.id,
+            })
