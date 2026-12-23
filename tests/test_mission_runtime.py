@@ -186,3 +186,39 @@ def test_claim_race_uses_independent_database_connections(tmp_path):
     finally:
         for connection in connections:
             connection.close()
+
+
+def test_claim_next_quarantines_malformed_records_and_claims_next_valid(store):
+    store.create_mission("bad-missing", {"kind": "smoke"}, now=100)
+    store.create_mission("bad-empty", {"task": "   "}, now=101)
+    store.create_mission("good", {"task": "valid research"}, now=102)
+
+    claim = store.claim_next("worker-a", now=103)
+
+    assert claim["mission_id"] == "good"
+    assert store.get_mission("bad-missing")["status"] == "failed"
+    assert store.get_mission("bad-empty")["status"] == "failed"
+    assert "Quarantined" in store.get_mission("bad-missing")["error"]
+    assert store.get_mission("good")["status"] == "running"
+
+
+def test_claim_next_quarantines_invalid_json_without_sql_error(store):
+    store.db._query(
+        "INSERT INTO swarm_missions "
+        "(mission_id,status,input_json,created_at,updated_at) "
+        "VALUES (?,'queued',?,?,?)",
+        ("bad-json", "{not-json", 100, 100),
+    )
+    store.create_mission("good", {"task": "continue"}, now=101)
+
+    claim = store.claim_next("worker-a", now=102)
+
+    assert claim["mission_id"] == "good"
+    assert store.get_mission("bad-json")["status"] == "failed"
+
+
+def test_targeted_claim_rejects_malformed_payload(store):
+    store.create_mission("bad", {"task": ""}, now=100)
+    with pytest.raises(MissionConflict, match="not queued"):
+        store.claim_mission("bad", "worker-a", now=101)
+    assert store.get_mission("bad")["status"] == "queued"
