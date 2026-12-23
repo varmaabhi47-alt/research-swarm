@@ -3,9 +3,9 @@ from __future__ import annotations
 
 import os
 
-import docker
 import pytest
-import requests
+
+docker = pytest.importorskip("docker")
 
 from research_swarm.runtime_supervisor import DockerWorkerSupervisor, WorkerSpec
 
@@ -79,7 +79,7 @@ def test_real_container_timeout_forces_cleanup(docker_runtime):
     container = supervisor.provision(
         make_spec(workspace, image, "timeout", ("python", "-c", "import time; time.sleep(60)"))
     )
-    with pytest.raises(requests.exceptions.ConnectionError):
+    with pytest.raises(TimeoutError):
         supervisor.wait_and_cleanup(
             container, mission_id="docker-ci-mission", assignment_id="timeout", timeout=1
         )

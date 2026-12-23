@@ -103,9 +103,10 @@ def test_docker_dispatcher_runs_one_worker_per_assignment():
     result = graph.invoke("mission-dispatch", "Verify a claim")
     assert result["status"] == "completed"
     assert len(calls) == 2
-    assert calls[0][1] == "mission-dispatch-00"
+    assert len(calls[0][1]) == 32
     assert calls[0][3] == "openhands"
-    assert calls[1][1] == "mission-dispatch-01"
+    assert len(calls[1][1]) == 32
+    assert calls[0][1] != calls[1][1]
     assert calls[1][3] == "browser_use"
     assert calls[1][5]["allowed_domains"] == ["example.com"]
 

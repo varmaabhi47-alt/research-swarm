@@ -45,6 +45,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = ["integration: requires a real Docker daemon and disposable containers"]
 
 [tool.ruff]
 line-length = 100
