@@ -48,9 +48,28 @@ class Networks:
         return Network()
 
 
+class FakeContainer:
+    attrs = {"HostConfig": {"NetworkMode": "rs-code-test"}}
+
+    def update(self, **kwargs):
+        self.limits = kwargs
+
+    def reload(self):
+        return None
+
+    def kill(self):
+        return None
+
+
+class Containers:
+    def get(self, container_id):
+        return FakeContainer()
+
+
 class DockerClient:
     def __init__(self):
         self.networks = Networks()
+        self.containers = Containers()
 
 
 class AgentEvent:
