@@ -58,7 +58,21 @@ def sqlite_backed_saver(monkeypatch):
                 return []
             return [dict(row) for row in cursor.fetchall()]
 
+    def query_batch(statements):
+        with connection_lock:
+            results = []
+            with connection:
+                for sql, params in statements:
+                    cursor = connection.execute(sql, tuple(params))
+                    results.append(
+                        [dict(row) for row in cursor.fetchall()]
+                        if cursor.description is not None
+                        else []
+                    )
+            return results
+
     monkeypatch.setattr(saver, "_query", query)
+    monkeypatch.setattr(saver, "_query_batch", query_batch)
     yield saver
     connection.close()
 
@@ -100,36 +114,63 @@ def test_checkpoint_writes_round_trip_and_upsert(sqlite_backed_saver):
         {},
     )
 
-    saver.put_writes(config, [("answer", {"ok": True})], "task-1", "node/path")
+    saver.put_writes(
+        config,
+        [("answer", {"ok": True}), ("other", [1, 2, 3])],
+        "task-1",
+        "node/path",
+    )
     saver.put_writes(config, [("answer", {"ok": False})], "task-1", "node/path")
 
     loaded = saver.get_tuple(config)
     assert loaded is not None
-    assert loaded.pending_writes == [("task-1", "answer", {"ok": False})]
+    assert loaded.pending_writes == [
+        ("task-1", "answer", {"ok": False}),
+        ("task-1", "other", [1, 2, 3]),
+    ]
 
 
-def test_list_filter_before_and_limit(sqlite_backed_saver):
+def test_list_filter_is_applied_before_limit(sqlite_backed_saver):
     saver = sqlite_backed_saver
     base = {"configurable": {"thread_id": "thread-list"}}
     first = saver.put(base, _checkpoint("0001", "one"), {"group": "a"}, {})
     saver.put(first, _checkpoint("0002", "two"), {"group": "b"}, {})
     saver.put(first, _checkpoint("0003", "three"), {"group": "a"}, {})
+    saver.put(first, _checkpoint("0004", "four"), {"group": "b"}, {})
+    saver.put(first, _checkpoint("0005", "five"), {"group": "a"}, {})
 
-    all_items = list(saver.list(base))
-    assert [item.config["configurable"]["checkpoint_id"] for item in all_items] == [
-        "0003", "0002", "0001"
-    ]
-    filtered = list(saver.list(base, filter={"group": "a"}, limit=10))
+    filtered = list(saver.list(base, filter={"group": "a"}, limit=2))
     assert [item.checkpoint["channel_values"]["value"] for item in filtered] == [
-        "three", "one"
+        "five",
+        "three",
     ]
-    before = list(saver.list(base, before={"configurable": {"checkpoint_id": "0003"}}))
-    assert [item.config["configurable"]["checkpoint_id"] for item in before] == [
-        "0002", "0001"
-    ]
+    assert len(list(saver.list(base, filter={"group": "a"}, limit=10))) == 3
 
 
-def test_delete_thread_removes_checkpoints_and_writes(sqlite_backed_saver):
+def test_before_cursor_is_scoped_to_thread_and_namespace(sqlite_backed_saver):
+    saver = sqlite_backed_saver
+    base = {"configurable": {"thread_id": "thread-cursor", "checkpoint_ns": "ns-a"}}
+    first = saver.put(base, _checkpoint("0001", "one"), {}, {})
+    saver.put(first, _checkpoint("0002", "two"), {}, {})
+    other_ns = {"configurable": {"thread_id": "thread-cursor", "checkpoint_ns": "ns-b"}}
+    saver.put(other_ns, _checkpoint("0003", "other namespace"), {}, {})
+    other_thread = {"configurable": {"thread_id": "another-thread"}}
+    saver.put(other_thread, _checkpoint("0004", "other thread"), {}, {})
+
+    cursor = {"configurable": {"thread_id": "thread-cursor", "checkpoint_ns": "ns-a", "checkpoint_id": "0002"}}
+    results = list(saver.list(base, before=cursor))
+    assert [item.checkpoint["channel_values"]["value"] for item in results] == ["one"]
+    assert list(saver.list(base, before=other_ns)) == []
+    unscoped = list(saver.list(None, before=cursor))
+    assert [item.checkpoint["channel_values"]["value"] for item in unscoped] == ["one"]
+
+
+def test_list_rejects_negative_limit(sqlite_backed_saver):
+    with pytest.raises(ValueError, match="non-negative"):
+        list(sqlite_backed_saver.list(None, limit=-1))
+
+
+def test_delete_thread_removes_checkpoints_and_writes_atomically(sqlite_backed_saver):
     saver = sqlite_backed_saver
     config = saver.put(
         {"configurable": {"thread_id": "thread-delete"}},
@@ -141,6 +182,24 @@ def test_delete_thread_removes_checkpoints_and_writes(sqlite_backed_saver):
     saver.delete_thread("thread-delete")
     assert saver.get_tuple(config) is None
     assert list(saver.list({"configurable": {"thread_id": "thread-delete"}})) == []
+
+
+def test_batch_rolls_back_all_statements_on_failure(sqlite_backed_saver):
+    saver = sqlite_backed_saver
+    with pytest.raises(Exception):
+        saver._query_batch(
+            [
+                (
+                    "INSERT INTO swarm_missions "
+                    "(mission_id,status,input_json,created_at,updated_at) VALUES (?,?,?,?,?)",
+                    ("atomic-test", "queued", "{}", 1, 1),
+                ),
+                ("INSERT INTO table_that_does_not_exist (id) VALUES (?)", ("x",)),
+            ]
+        )
+    assert saver._query(
+        "SELECT mission_id FROM swarm_missions WHERE mission_id=?", ("atomic-test",)
+    ) == []
 
 
 def test_async_checkpoint_methods_round_trip(sqlite_backed_saver):
