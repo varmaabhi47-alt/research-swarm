@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import pytest
 
 from research_swarm.runtime_supervisor import DockerWorkerSupervisor, WorkerSpec
@@ -16,9 +14,9 @@ class FakeStore:
 
 class FakeContainer:
     id = "container-123"
-    attrs = {"State": {"Status": "exited"}}
 
     def __init__(self):
+        self.attrs = {"State": {"Status": "exited"}}
         self.stopped = False
         self.removed = False
 
