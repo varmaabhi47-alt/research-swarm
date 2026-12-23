@@ -6,11 +6,11 @@ Autonomous multi-agent research and orchestration platform.
 
 ## Project status
 
-The repository now includes a first checkpointed LangGraph mission orchestration core, an official NVIDIA model adapter, a Cloudflare D1 LangGraph checkpoint adapter, and transactional mission primitives for queue claims, lease fencing, approvals, ordered events and external-effect idempotency. The mission graph accepts replaceable planner/specialist/synthesizer adapters and validates specialist registration and execution outcomes. The full production agent runtime, external tool gateway, dashboard and end-to-end lifecycle are still under development; this is not production-ready yet.
+The repository includes a checkpointed LangGraph mission graph, NVIDIA structured-output planner/specialist/synthesizer adapters, a Cloudflare D1 checkpoint adapter, and transactional mission primitives for queue claims, lease fencing, approvals, ordered events and external-effect idempotency. The NVIDIA adapters are covered by offline fake-model tests; live inference has not been validated by CI. MissionStore lifecycle transitions, research/tool integrations, coding runtime and dashboard are still under development. This is not production-ready yet.
 
 ## Start here
 
-- [Proposed architecture](docs/ARCHITECTURE.md)
+- [Architecture](docs/ARCHITECTURE.md)
 - [Open-source foundation review](docs/OPEN_SOURCE_STACK.md)
 - [Integration decisions and gates](docs/INTEGRATION_DECISIONS.md)
 - [Database schema](docs/DB_SCHEMA.md)
