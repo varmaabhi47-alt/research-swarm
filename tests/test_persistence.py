@@ -85,7 +85,7 @@ def test_checkpoint_put_get_and_parent_round_trip(sqlite_backed_saver):
     assert loaded.checkpoint == second
     assert loaded.metadata == {"source": "test", "step": 2}
     assert loaded.parent_config == saved_first
-    assert saver.get_tuple(first_config).checkpoint == first
+    assert saver.get_tuple(saved_first).checkpoint == first
 
 
 def test_checkpoint_writes_round_trip_and_upsert(sqlite_backed_saver):
