@@ -6,7 +6,7 @@ Autonomous multi-agent research and orchestration platform.
 
 ## Project status
 
-The repository has a minimal Python runtime foundation, an official NVIDIA model adapter, and a Cloudflare D1 persistence adapter for LangGraph checkpoints. The full agent runtime, mission repository, dashboard and end-to-end lifecycle are still under development; this is not production-ready yet.
+The repository has a minimal Python runtime foundation, an official NVIDIA model adapter, a Cloudflare D1 LangGraph checkpoint adapter, and transactional mission primitives for queue claims, lease fencing, approvals, ordered events and external-effect idempotency. The full agent runtime, dashboard and end-to-end lifecycle are still under development; this is not production-ready yet.
 
 ## Start here
 
