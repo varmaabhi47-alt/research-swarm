@@ -78,6 +78,10 @@ jobs:
           IMAGE="$(docker image inspect ghcr.io/openhands/agent-server:1.73.1-python --format '{{index .RepoDigests 0}}')"
           test -n "$IMAGE"
           echo "RS_OPENHANDS_TEST_IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          docker pull ubuntu/squid:latest
+          SQUID_IMAGE="$(docker image inspect ubuntu/squid:latest --format '{{index .RepoDigests 0}}')"
+          test -n "$SQUID_IMAGE"
+          echo "RS_SQUID_TEST_IMAGE=$SQUID_IMAGE" >> "$GITHUB_ENV"
 
       - name: Verify coding adapter, policy and real DockerWorkspace
         run: |
