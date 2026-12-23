@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import shutil
+import secrets
 import tempfile
 import threading
 from pathlib import Path
@@ -72,15 +73,23 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
         return original_run_docker(command, env)
 
     docker_module._run_docker = secure_run_docker
-    missing_env = {}
+    original_env: dict[str, str | None] = {}
     for key, fallback in (
         ("HTTP_PROXY", "http://127.0.0.1:9"),
         ("HTTPS_PROXY", "http://127.0.0.1:9"),
         ("NO_PROXY", "localhost,127.0.0.1,::1"),
     ):
         if not os.environ.get(key):
-            missing_env[key] = None
+            original_env[key] = None
             os.environ[key] = fallback
+
+    # The Agent Server requires an authenticated session even for its health
+    # endpoint. Use a per-workspace ephemeral key when the deployment has not
+    # configured one; DockerWorkspace reads the same value for client auth.
+    if not os.environ.get("OH_SESSION_API_KEYS_0") and not os.environ.get("SESSION_API_KEY"):
+        original_env["OH_SESSION_API_KEYS_0"] = None
+        os.environ["OH_SESSION_API_KEYS_0"] = secrets.token_urlsafe(32)
+
     try:
         return DockerWorkspace(
             server_image=server_image,
@@ -91,9 +100,11 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
         )
     finally:
         docker_module._run_docker = original_run_docker
-        for key, original in missing_env.items():
+        for key, original in original_env.items():
             if original is None:
                 os.environ.pop(key, None)
+            else:
+                os.environ[key] = original
 
 
 class DockerAssignmentDispatcher:
