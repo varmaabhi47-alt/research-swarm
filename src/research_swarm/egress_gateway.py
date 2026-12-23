@@ -60,18 +60,40 @@ class EgressGateway:
 
     @classmethod
     def _install_host_firewall(cls, bridge_interface: str, subnet: str) -> None:
-        input_rule = ["-i", bridge_interface, "-s", subnet, "-j", "DROP"]
-        forward_rule = ["-i", bridge_interface, "-s", subnet, "!", "-d", subnet, "-j", "DROP"]
-        for chain, rule in (("INPUT", input_rule), ("DOCKER-USER", forward_rule)):
+        input_drop = ["-i", bridge_interface, "-s", subnet, "-j", "DROP"]
+        input_established = [
+            "-i", bridge_interface, "-s", subnet,
+            "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT",
+        ]
+        forward_rule = [
+            "-i", bridge_interface, "-s", subnet, "!", "-d", subnet, "-j", "DROP"
+        ]
+        for chain, rule in (("INPUT", input_drop), ("DOCKER-USER", forward_rule)):
             exists = cls._iptables("-C", chain, *rule, check=False)
             if exists.returncode != 0:
                 cls._iptables("-I", chain, "1", *rule)
+        # Allow only return traffic for host-initiated connections (e.g. the
+        # OpenHands Agent Server health/API port published on loopback). New
+        # connections from a worker to host services remain blocked below.
+        exists = cls._iptables("-C", "INPUT", *input_established, check=False)
+        if exists.returncode != 0:
+            cls._iptables("-I", "INPUT", "1", *input_established)
 
     @classmethod
     def _remove_host_firewall(cls, bridge_interface: str, subnet: str) -> None:
-        input_rule = ["-i", bridge_interface, "-s", subnet, "-j", "DROP"]
-        forward_rule = ["-i", bridge_interface, "-s", subnet, "!", "-d", subnet, "-j", "DROP"]
-        for chain, rule in (("INPUT", input_rule), ("DOCKER-USER", forward_rule)):
+        input_drop = ["-i", bridge_interface, "-s", subnet, "-j", "DROP"]
+        input_established = [
+            "-i", bridge_interface, "-s", subnet,
+            "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT",
+        ]
+        forward_rule = [
+            "-i", bridge_interface, "-s", subnet, "!", "-d", subnet, "-j", "DROP"
+        ]
+        for chain, rule in (
+            ("INPUT", input_established),
+            ("INPUT", input_drop),
+            ("DOCKER-USER", forward_rule),
+        ):
             try:
                 cls._iptables("-D", chain, *rule, check=False)
             except (OSError, subprocess.SubprocessError, RuntimeError):
