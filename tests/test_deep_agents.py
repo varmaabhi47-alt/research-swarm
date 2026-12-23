@@ -43,7 +43,7 @@ def test_deep_agent_factory_explains_missing_optional_dependency(monkeypatch):
         return real_import(name, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", guarded_import)
-    with pytest.raises(RuntimeError, match=r"\\[deepagents\\]"):
+    with pytest.raises(RuntimeError, match=r"\[deepagents\]"):
         create_readonly_deep_agent(model="injected-test-model")
 
 
