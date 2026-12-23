@@ -33,6 +33,7 @@ class WorkerSpec:
     cpu_limit: float = 2.0
     pids_limit: int = 256
     runtime_seconds: int = 900
+    command: tuple[str, ...] | None = None
 
     def validate(self) -> None:
         for value, name in ((self.mission_id, "mission_id"),
@@ -47,6 +48,10 @@ class WorkerSpec:
             raise ValueError("Worker resource limits are outside permitted bounds")
         if not 1 <= self.runtime_seconds <= 3600:
             raise ValueError("Worker runtime must be between 1 and 3600 seconds")
+        if self.command is not None and (
+            not self.command or any(not isinstance(part, str) or not part for part in self.command)
+        ):
+            raise ValueError("Worker command must be a non-empty tuple of non-empty strings")
         if self.kind == "coding":
             if not self.workspace_path:
                 raise ValueError("Coding worker requires an assigned workspace")
@@ -143,6 +148,8 @@ class DockerWorkerSupervisor:
                     "bind": "/workspace", "mode": "rw"
                 }
             }
+        if spec.command is not None:
+            kwargs["command"] = list(spec.command)
         container = self._docker().containers.run(**kwargs)
         try:
             self._emit(spec.mission_id, "worker_provisioned", {
