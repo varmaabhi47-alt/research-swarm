@@ -51,7 +51,12 @@ class FakeContainers:
 
 class FakeNetwork:
     name = "research-swarm-egress-filtered"
-    attrs = {"Internal": True, "Containers": {"container-123": {}, "gateway-123": {}}}
+
+    def __init__(self):
+        self.attrs = {
+            "Internal": True,
+            "Containers": {"container-123": {}, "gateway-123": {}},
+        }
 
     def reload(self):
         return None
