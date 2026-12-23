@@ -1,4 +1,5 @@
 """Regression tests for the GitHub Actions mission-worker credential handoff."""
+
 from pathlib import Path
 
 
