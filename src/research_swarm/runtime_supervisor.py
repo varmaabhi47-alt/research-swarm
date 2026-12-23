@@ -150,7 +150,27 @@ class DockerWorkerSupervisor:
             }
         if spec.command is not None:
             kwargs["command"] = list(spec.command)
-        container = self._docker().containers.run(**kwargs)
+        client = self._docker()
+        if spec.kind == "browser":
+            network = client.networks.get(spec.egress_network)
+            network.reload()
+            if not network.attrs.get("Internal"):
+                raise ValueError("Browser workers may only join a Docker internal network")
+            gateway_ids = {
+                item.id for item in client.containers.list(
+                    all=True,
+                    filters={"label": [
+                        f"research-swarm.assignment={spec.assignment_id}",
+                        "research-swarm.kind=egress-gateway",
+                    ]},
+                )
+            }
+            attached = set((network.attrs.get("Containers") or {}).keys())
+            if not gateway_ids.intersection(attached):
+                raise ValueError("Browser worker network has no attached managed egress gateway")
+            if not env or env.get("HTTP_PROXY") != "http://egress-proxy:3128":
+                raise ValueError("Browser workers must use the enforced egress proxy")
+        container = client.containers.run(**kwargs)
         try:
             self._emit(spec.mission_id, "worker_provisioned", {
                 "assignment_id": spec.assignment_id, "worker_id": container.id,
@@ -240,17 +260,28 @@ class DockerWorkerSupervisor:
     def wait_and_cleanup(self, container: Any, *, mission_id: str,
                          assignment_id: str, timeout: int) -> dict[str, Any]:
         """Wait within a hard wall-clock bound, capture status, then always remove."""
+        started = time.monotonic()
         try:
-            result = container.wait(timeout=timeout)
+            try:
+                result = container.wait(timeout=timeout)
+            except Exception as exc:
+                if time.monotonic() - started >= timeout - 0.25:
+                    self._emit(mission_id, "worker_timeout", {
+                        "assignment_id": assignment_id, "worker_id": container.id,
+                        "timeout_seconds": timeout,
+                    })
+                    raise TimeoutError(f"Worker exceeded {timeout} seconds") from exc
+                raise
             logs = container.logs(stdout=True, stderr=True, tail=200)
             status = container.attrs.get("State", {}).get("Status", "unknown")
             exit_code = result.get("StatusCode") if isinstance(result, dict) else None
+            log_text = logs.decode("utf-8", errors="replace")
             self._emit(mission_id, "worker_exited", {
                 "assignment_id": assignment_id, "worker_id": container.id,
                 "status": status, "exit_code": exit_code,
-                "log_tail": logs.decode("utf-8", errors="replace")[-8000:],
+                "log_tail": log_text[-8000:],
             })
-            return {"status": status, "exit_code": exit_code}
+            return {"status": status, "exit_code": exit_code, "logs": log_text}
         finally:
             try:
                 container.stop(timeout=3)
@@ -269,7 +300,42 @@ class DockerWorkerSupervisor:
         """
         timestamp = int(time.time()) if now is None else int(now)
         removed: list[str] = []
-        containers = self._docker().containers.list(
+        client = self._docker()
+        # SDK-managed OpenHands containers are attached to a mission-labelled
+        # internal network; reclaim the network and every attached container
+        # when its D1 lease is no longer live.
+        for network in client.networks.list(filters={"label": "research-swarm.managed=true"}):
+            labels = network.attrs.get("Labels") or {}
+            mission_id = labels.get("research-swarm.mission")
+            if not mission_id:
+                continue
+            mission = self.store.get_mission(mission_id)
+            expected_hash = (
+                hashlib.sha256(str(mission.get("lease_token", "")).encode()).hexdigest()
+                if mission else ""
+            )
+            live = bool(
+                mission
+                and mission.get("status") == "running"
+                and int(mission.get("lease_expires_at") or 0) > timestamp
+                and mission.get("lease_owner") == labels.get("research-swarm.lease-owner")
+                and expected_hash == labels.get("research-swarm.lease-token-sha256")
+            )
+            if live:
+                continue
+            network.reload()
+            for container_id in (network.attrs.get("Containers") or {}):
+                try:
+                    orphan = client.containers.get(container_id)
+                    orphan.remove(force=True, v=True)
+                    removed.append(container_id)
+                except Exception:
+                    pass
+            try:
+                network.remove()
+            except Exception:
+                pass
+        containers = client.containers.list(
             all=True, filters={"label": "research-swarm.managed=true"}
         )
         for container in containers:
@@ -296,8 +362,11 @@ class DockerWorkerSupervisor:
             except (TimeoutError, RuntimeError):
                 # Force removal below handles an unresponsive worker.
                 pass
-            container.remove(force=True, v=True)
-            removed.append(container.id)
+            try:
+                container.remove(force=True, v=True)
+                removed.append(container.id)
+            except Exception:
+                pass
         return removed
 
     def cancel(self, container: Any, *, mission_id: str, assignment_id: str) -> None:
