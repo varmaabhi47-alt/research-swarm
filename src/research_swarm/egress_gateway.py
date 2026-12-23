@@ -115,6 +115,7 @@ via off
                 name=f"rs-egress-{assignment_id[:12]}",
                 driver="bridge",
                 internal=True,
+                enable_ipv6=False,
                 labels={
                     "research-swarm.managed": "true",
                     "research-swarm.assignment": assignment_id,
@@ -124,7 +125,15 @@ via off
                     "research-swarm.kind": "egress-network",
                 },
             )
+            gateway = None
+            bridge_interface = "br-" + network.id[:12]
             try:
+                network.reload()
+                ipam = network.attrs.get("IPAM", {}).get("Config", [])
+                subnet = ipam[0].get("Subnet") if ipam else None
+                if not subnet or network.attrs.get("EnableIPv6"):
+                    raise RuntimeError("Egress network must use one IPv4 subnet with IPv6 disabled")
+                self._install_host_firewall(bridge_interface, subnet)
                 gateway = self.client.containers.run(
                     image=self.image,
                     entrypoint=["/usr/sbin/squid"],
@@ -156,9 +165,21 @@ via off
                     raise RuntimeError("Squid egress gateway failed to start")
                 if not network.attrs.get("Internal"):
                     raise RuntimeError("Docker did not create an internal-only worker network")
-                return EgressSession(network, gateway, path, "http://egress-proxy:3128")
+                return EgressSession(
+                    network, gateway, path, "http://egress-proxy:3128",
+                    bridge_interface, subnet,
+                )
             except Exception:
-                network.remove()
+                if gateway is not None:
+                    try:
+                        gateway.remove(force=True, v=True)
+                    except Exception:
+                        pass
+                try:
+                    if "subnet" in locals():
+                        self._remove_host_firewall(bridge_interface, subnet)
+                finally:
+                    network.remove()
                 raise
         except Exception:
             path.unlink(missing_ok=True)
