@@ -73,7 +73,7 @@ def test_openhands_workspace_has_model_only_egress_and_hardened_container(tmp_pa
     docker_workspace_module._probe_status = log_probe_status
     try:
         workspace = _openhands_workspace(
-            image, session.network.name, workspace_path, "http://egress-proxy:3128"
+            image, session.network.name, workspace_path, "http://egress-proxy:3128", client
         )
         with workspace:
             container = client.containers.get(workspace._container_id)
@@ -81,6 +81,10 @@ def test_openhands_workspace_has_model_only_egress_and_hardened_container(tmp_pa
             host = container.attrs["HostConfig"]
             config = container.attrs["Config"]
             assert host["NetworkMode"] == session.network.name
+            # Internal-only networks do not reliably publish host ports; the
+            # coordinator reaches the worker on its private bridge IP instead.
+            assert not host.get("PortBindings")
+            assert workspace.host.startswith("http://")
             # OpenHands Agent Server needs executable shared-library mappings;\n            # Docker read-only rootfs prevents libz.so.1 from loading in this image.\n            assert host["ReadonlyRootfs"] is False
             assert "ALL" in host["CapDrop"]
             assert any("no-new-privileges" in item for item in host["SecurityOpt"])
