@@ -23,12 +23,13 @@ def main() -> None:
         first_config = saver.put(
             config,
             {
-                "v": 1,
+                "v": 2,
                 "id": f"checkpoint-a-{suffix}",
                 "ts": datetime.now(timezone.utc).isoformat(),
                 "channel_values": {"value": "worker-a"},
                 "channel_versions": {"value": 1},
                 "versions_seen": {},
+                "pending_sends": [],
             },
             {"source": "live-d1-lease-smoke"},
             {},
@@ -49,12 +50,13 @@ def main() -> None:
             saver.put(
                 first_config,
                 {
-                    "v": 1,
+                    "v": 2,
                     "id": f"checkpoint-stale-{suffix}",
                     "ts": datetime.now(timezone.utc).isoformat(),
                     "channel_values": {"value": "stale"},
                     "channel_versions": {"value": 2},
                     "versions_seen": {},
+                "pending_sends": [],
                 },
                 {"source": "stale-worker"},
                 {},
@@ -77,12 +79,13 @@ def main() -> None:
         current_config = saver.put(
             first_config,
             {
-                "v": 1,
+                "v": 2,
                 "id": f"checkpoint-b-{suffix}",
                 "ts": datetime.now(timezone.utc).isoformat(),
                 "channel_values": {"value": "worker-b"},
                 "channel_versions": {"value": 2},
                 "versions_seen": {},
+                "pending_sends": [],
             },
             {"source": "live-d1-lease-smoke"},
             {},
