@@ -28,8 +28,9 @@ def test_isolated_mode_requires_firewall_tools(monkeypatch):
     monkeypatch.setattr(run_worker.os, "geteuid", lambda: 1001)
     monkeypatch.setenv("RS_COORDINATOR_EGRESS_ENFORCED", "1")
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:3128")
-        monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:3128")
     monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:3128")
+    monkeypatch.setenv("http_proxy", "http://127.0.0.1:3128")
+    monkeypatch.setenv("https_proxy", "http://127.0.0.1:3128")
     monkeypatch.setattr(run_worker.shutil, "which", lambda name: None)
     with pytest.raises(RuntimeError, match="iptables"):
         run_worker._verify_coordinator_egress_guard()
@@ -46,7 +47,8 @@ def test_real_coordinator_uid_firewall_allows_loopback_and_blocks_direct_egress(
     server.listen(1)
     try:
         monkeypatch.setenv("RS_COORDINATOR_EGRESS_ENFORCED", "1")
-        monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:3128")
+        for key in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy"):
+            monkeypatch.setenv(key, "http://127.0.0.1:3128")
         run_worker._verify_coordinator_egress_guard()
         with socket.create_connection(server.getsockname(), timeout=2):
             pass
