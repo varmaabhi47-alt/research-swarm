@@ -10,7 +10,15 @@ def main() -> None:
     suffix = uuid.uuid4().hex
     mission_id = f"runtime-smoke-{suffix}"
     store = MissionStore()
-    store.create_mission(mission_id, {"kind": "smoke"})
+    # MissionStore is also consumed by the live worker queue, so every queued
+    # record must satisfy the same task contract as a user-created mission.
+    store.create_mission(
+        mission_id,
+        {
+            "task": "Validate D1 mission lifecycle, approval gating, idempotency, and event ordering.",
+            "kind": "smoke",
+        },
+    )
     store.claim_mission(mission_id, f"worker-{suffix}", lease_seconds=90)
     action = {"kind": "publish", "target": "smoke-only", "nonce": suffix}
     approval_key = f"approval-{suffix}"
