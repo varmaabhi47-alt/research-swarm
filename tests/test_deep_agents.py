@@ -106,3 +106,27 @@ def test_installed_deepagents_readonly_factory_uses_real_package():
     agent = create_readonly_deep_agent(model=ConstructionOnlyModel())
     assert agent is not None
     assert set(agent.get_graph().nodes) >= {"model", "tools"}
+
+
+def test_deep_agent_factory_passes_only_caller_supplied_application_tools(monkeypatch):
+    calls = {}
+    deepagents = types.ModuleType("deepagents")
+    deepagents.create_deep_agent = lambda **kwargs: calls.setdefault("agent", kwargs)
+    backends = types.ModuleType("deepagents.backends")
+    backends.StateBackend = lambda: "ephemeral-state-backend"
+    middleware = types.ModuleType("deepagents.middleware")
+
+    class FakeFilesystemMiddleware:
+        def __init__(self, **kwargs):
+            calls["filesystem"] = kwargs
+
+    middleware.FilesystemMiddleware = FakeFilesystemMiddleware
+    monkeypatch.setitem(sys.modules, "deepagents", deepagents)
+    monkeypatch.setitem(sys.modules, "deepagents.backends", backends)
+    monkeypatch.setitem(sys.modules, "deepagents.middleware", middleware)
+
+    application_tool = object()
+    create_readonly_deep_agent(model="injected-test-model", tools=[application_tool])
+
+    assert calls["agent"]["tools"] == [application_tool]
+    assert calls["filesystem"]["tools"] == ["read_file", "ls", "glob", "grep"]

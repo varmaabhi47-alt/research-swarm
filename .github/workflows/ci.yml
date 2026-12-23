@@ -51,7 +51,7 @@ jobs:
           cache: pip
 
       - name: Resolve optional integration with the existing NVIDIA and LangGraph stack
-        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev,deepagents]"
+        run: python -m pip install --upgrade pip && python -m pip install -e ".[dev,deepagents,research-tools]"
 
       - name: Test optional integration boundary
-        run: pytest tests/test_deep_agents.py
+        run: pytest tests/test_deep_agents.py tests/test_web_research_tools.py

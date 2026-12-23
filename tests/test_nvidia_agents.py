@@ -120,8 +120,12 @@ def test_deep_agents_can_be_wired_into_mission_specialist_execution(monkeypatch)
                       "evidence": ["https://example.org/source"], "uncertainties": []}
             return {"messages": [type("Message", (), {"content": json.dumps(report)})()]}
 
-    monkeypatch.setattr(nvidia_agents, "create_readonly_deep_agent",
-                        lambda **kwargs: FakeAgent())
+    factory_calls = []
+    def fake_factory(**kwargs):
+        factory_calls.append(kwargs)
+        return FakeAgent()
+
+    monkeypatch.setattr(nvidia_agents, "create_readonly_deep_agent", fake_factory)
     responses = Responses([
         {"assignments": [{"specialist": "research", "objective": "Find evidence"}]},
         {"answer": "Supported", "key_findings": ["Finding"], "evidence_gaps": [],
@@ -135,3 +139,5 @@ def test_deep_agents_can_be_wired_into_mission_specialist_execution(monkeypatch)
     assert result["status"] == "completed"
     assert result["outputs"][0]["result"]["summary"] == "Reviewed"
     assert len(created) == 1
+    assert len(factory_calls) == 1
+    assert [tool.name for tool in factory_calls[0]["tools"]] == ["fetch_public_page"]
