@@ -24,8 +24,16 @@ def create_coding_agent() -> Any:
         raise RuntimeError("Coding runtime policy is not safely configured")
 
     api_key = os.getenv("OPENHANDS_API_KEY") or os.getenv("NVIDIA_API_KEY")
-    model = os.getenv("OPENHANDS_MODEL")
-    base_url = os.getenv("OPENHANDS_BASE_URL") or os.getenv("NVIDIA_BASE_URL")
+    model = (
+        os.getenv("OPENHANDS_MODEL")
+        or os.getenv("NVIDIA_MODEL")
+        or "nvidia/nemotron-3.5-lightning-30b-a3b"
+    )
+    base_url = (
+        os.getenv("OPENHANDS_BASE_URL")
+        or os.getenv("NVIDIA_BASE_URL")
+        or "https://integrate.api.nvidia.com/v1"
+    )
     if not api_key or not model:
         raise RuntimeError("OPENHANDS_API_KEY and OPENHANDS_MODEL are required")
 
