@@ -144,3 +144,45 @@ def test_targeted_claim_does_not_consume_another_queued_mission(store):
     claim = store.claim_mission("target", "smoke-worker", now=102)
     assert claim["mission_id"] == "target"
     assert store.get_mission("older")["status"] == "queued"
+
+
+def test_claim_race_uses_independent_database_connections(tmp_path):
+    database_path = tmp_path / "mission-race.sqlite"
+    setup = sqlite3.connect(database_path)
+    setup.executescript(Path("migrations/0001_runtime.sql").read_text(encoding="utf-8"))
+    setup.executescript(Path("migrations/0002_mission_runtime.sql").read_text(encoding="utf-8"))
+    setup.close()
+
+    local = threading.local()
+    connections = []
+    connections_lock = threading.Lock()
+
+    def query(sql, params=()):
+        connection = getattr(local, "connection", None)
+        if connection is None:
+            connection = sqlite3.connect(database_path, timeout=15, isolation_level=None)
+            connection.row_factory = sqlite3.Row
+            connection.execute("PRAGMA busy_timeout=15000")
+            local.connection = connection
+            with connections_lock:
+                connections.append(connection)
+        cursor = connection.execute(sql, tuple(params))
+        return [dict(row) for row in cursor.fetchall()] if cursor.description else []
+
+    stores = []
+    for _ in range(16):
+        db = D1CheckpointSaver("token", "account", "database")
+        db._query = query
+        stores.append(MissionStore(db))
+
+    stores[0].create_mission("raced", {"task": "one"}, now=100)
+    try:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            claims = list(pool.map(
+                lambda item: item[1].claim_next(f"worker-{item[0]}", now=101),
+                enumerate(stores),
+            ))
+        assert sum(claim is not None for claim in claims) == 1
+    finally:
+        for connection in connections:
+            connection.close()
