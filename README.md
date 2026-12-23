@@ -2,18 +2,20 @@
 
 Autonomous multi-agent research and orchestration platform.
 
-**Principles:** open-source-first integration, zero-cost deployment target, web dashboard only, configurable NVIDIA model access, and explicit approval for sensitive or irreversible actions.
+**Principles:** open-source-first integration, zero-cost deployment target, web dashboard only, configurable NVIDIA model access, durable mission state, and explicit approval for sensitive or irreversible actions.
 
 ## Project status
 
-The repository contains an upstream integration review, architecture decisions, a Python runtime foundation using LangGraph and NVIDIA's official LangChain integration, and an automated CI workflow. The full multi-agent runtime, durable cross-run storage and dashboard are not yet implemented.
+The repository now has a minimal Python runtime foundation, an official NVIDIA model adapter, a dedicated Supabase Postgres database, private mission metadata tables, and an integration for LangGraph's official PostgreSQL checkpointer. The full agent runtime, dashboard and end-to-end mission lifecycle are still under development; do not treat this as a production-ready autonomous system yet.
 
 ## Start here
 
 - [Proposed architecture](docs/ARCHITECTURE.md)
 - [Open-source foundation review](docs/OPEN_SOURCE_STACK.md)
-- [Integration decisions](docs/INTEGRATION_DECISIONS.md)
-- [NVIDIA model configuration](docs/MODEL_PROVIDER.md)
+- [Integration decisions and gates](docs/INTEGRATION_DECISIONS.md)
+- [Database schema](docs/DB_SCHEMA.md)
+- [Persistence setup](docs/PERSISTENCE.md)
+- [NVIDIA model provider](docs/MODEL_PROVIDER.md)
 
 ## Scope
 
@@ -31,21 +33,9 @@ The repository contains an upstream integration review, architecture decisions, 
 - Prefer established open-source projects; add custom code only for missing integration glue or product-specific behavior.
 - Sensitive actions require explicit approval.
 
-## Development
-
-Python 3.11+ is required.
-
-```bash
-python -m pip install -e ".[dev]"
-ruff check .
-pytest
-```
-
-Set NVIDIA_API_KEY as an environment variable or repository secret before running inference. No key is required for the test suite.
-
 ## Important deployment note
 
-GitHub Pages is static hosting and GitHub Actions jobs are bounded, quota-limited runs. This setup is not an always-on backend. Any future persistent service or database must pass a free-tier and security review before adoption.
+GitHub Pages is static hosting and GitHub Actions jobs are bounded, quota-limited runs. This setup is not an always-on backend. Supabase Free also has finite quotas and inactivity pause behavior. See the persistence guide before enabling a live database workflow.
 
 ## License
 
