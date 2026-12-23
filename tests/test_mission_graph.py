@@ -49,6 +49,8 @@ def test_mission_graph_does_not_synthesize_after_specialist_failure():
     result = graph.invoke("mission-3", "Research")
     assert result["status"] == "failed"
     assert "Synthesis blocked" in result["error"]
+    assert "research" in result["error"]
+    assert "RuntimeError: upstream unavailable" in result["error"]
     assert result.get("result") is None
 
 
@@ -125,3 +127,25 @@ def test_docker_dispatcher_rejects_missing_runtime_without_local_fallback():
         assert "explicitly select" in str(exc)
     else:
         raise AssertionError("Docker mode must not silently fall back to local adapters.")
+
+
+
+def test_mission_graph_preserves_safe_nvidia_provider_diagnostics():
+    diagnostic = (
+        "ValueError: NVIDIA returned an empty structured response; "
+        "response_type=AIMessage; content_chars=0; "
+        "finish_metadata={'finish_reason': 'length', 'token_usage': "
+        "{'prompt_tokens': 120, 'completion_tokens': 8192}}; "
+        "usage={'output_tokens': 8192}; response_id_present=True"
+    )
+    graph = build_graph(specialists={
+        "research": lambda objective: (_ for _ in ()).throw(ValueError(diagnostic)),
+        "critic": lambda objective: {"risks": []},
+    })
+    result = graph.invoke("mission-provider-diagnostics", "Research")
+    assert result["status"] == "failed"
+    assert "finish_reason" in result["error"]
+    assert "'length'" in result["error"]
+    assert "completion_tokens" in result["error"]
+    assert "response_id_present=True" in result["error"]
+    assert result.get("result") is None
