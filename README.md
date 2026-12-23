@@ -1,2 +1,38 @@
-# research-swarm
-Autonomous multi-agent AI research and orchestration platform.
+# Research Swarm
+
+Autonomous multi-agent research and orchestration platform.
+
+**Principles:** open-source-first integration, zero-cost deployment target, web dashboard only, configurable NVIDIA model access, and explicit approval for sensitive or irreversible actions.
+
+## Project status
+
+This repository is in the architecture and open-source evaluation phase. No agent runtime or production deployment is claimed to exist yet.
+
+## Start here
+
+- [Proposed architecture](docs/ARCHITECTURE.md)
+- [Open-source foundation review](docs/OPEN_SOURCE_STACK.md)
+
+## Scope
+
+- General research, coding assistance, automation and open-source discovery.
+- Defensive security, CTFs and explicitly authorized testing only.
+- Financial research, quantitative analysis and backtesting; no live trading or movement of money.
+- Central mission coordination with specialist collaboration.
+- Web dashboard only; no Telegram interface.
+
+## Operating constraints
+
+- Target ₹0 / $0; no automatic paid billing.
+- GitHub Pages for the static dashboard and bounded GitHub Actions jobs where practical.
+- Never commit API keys or other secrets.
+- Prefer established open-source projects; add custom code only for missing integration glue or product-specific behavior.
+- Sensitive actions require explicit approval.
+
+## Important deployment note
+
+GitHub Pages is static hosting and GitHub Actions jobs are bounded, quota-limited runs. This setup is not an always-on backend. Any future persistent service or database must pass a free-tier and security review before adoption.
+
+## License
+
+The repository's own license and every upstream dependency's license must be reviewed before redistribution or vendoring. See the open-source review document.
