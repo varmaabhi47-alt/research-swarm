@@ -128,6 +128,19 @@ def main(argv: list[str] | None = None) -> int:
         }
         outcomes.append(summary)
         print(json.dumps(summary, sort_keys=True), flush=True)
+        if result.get("status") != "completed":
+            print(
+                json.dumps(
+                    {
+                        "status": "batch_failed",
+                        "processed": len(outcomes),
+                        "failed_mission_id": result.get("mission_id"),
+                    },
+                    sort_keys=True,
+                ),
+                flush=True,
+            )
+            return 1
     print(json.dumps({"status": "batch_finished", "processed": len(outcomes)}), flush=True)
     return 0
 
