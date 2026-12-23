@@ -1,10 +1,12 @@
 """Real per-assignment OpenHands and Browser Use runtime dispatcher."""
 from __future__ import annotations
 
+import hashlib
 import json
-import threading
+import logging
 import os
 import re
+import shutil
 import tempfile
 import threading
 from pathlib import Path
@@ -128,7 +130,7 @@ class DockerAssignmentDispatcher:
                 "research-swarm.assignment": assignment_id,
                 "research-swarm.mission": mission_id,
                 "research-swarm.lease-owner": self._active_lease[1],
-                "research-swarm.lease-token-sha256": __import__("hashlib").sha256(self._active_lease[2].encode()).hexdigest(),
+                "research-swarm.lease-token-sha256": hashlib.sha256(self._active_lease[2].encode()).hexdigest(),
                 "research-swarm.kind": "openhands-network",
             },
         )
@@ -139,8 +141,8 @@ class DockerAssignmentDispatcher:
             network.remove()
             raise RuntimeError("OpenHands workspace requires an IPv4 internal-only network")
         bridge_interface = "br-" + network.id[:12]
-        EgressGateway._install_host_firewall(bridge_interface, subnet)
         try:
+            EgressGateway._install_host_firewall(bridge_interface, subnet)
             workspace_path = Path(tempfile.mkdtemp(
                 prefix=f"rs-{assignment_id[:10]}-", dir=self.workspace_root
             ))
@@ -281,7 +283,6 @@ class DockerAssignmentDispatcher:
                     if child.is_file() or child.is_symlink():
                         child.unlink(missing_ok=True)
                     elif child.is_dir():
-                        import shutil
                         shutil.rmtree(child, ignore_errors=True)
                 workspace_path.rmdir()
 
@@ -299,7 +300,11 @@ class DockerAssignmentDispatcher:
         allowed_domains = tuple(str(domain) for domain in domains)
         validate_browser_url(start_url, allowed_domains)
         model_base = os.getenv("OPENHANDS_BASE_URL") or os.getenv("NVIDIA_BASE_URL")
-        model_host = urlsplit(model_base).hostname if model_base else "integrate.api.nvidia.com"
+        model_host = (
+            urlsplit(model_base).hostname if model_base else "integrate.api.nvidia.com"
+        )
+        if not model_host:
+            raise ValueError("The configured model API base URL has no valid hostname")
         proxy_domains = tuple(dict.fromkeys((*allowed_domains, model_host)))
         lease = self._active_lease
         if lease is None:
@@ -329,7 +334,7 @@ class DockerAssignmentDispatcher:
             }
             for key in (
                 "OPENHANDS_API_KEY", "NVIDIA_API_KEY", "OPENHANDS_MODEL",
-                "OPENHANDS_BASE_URL", "NVIDIA_BASE_URL",
+                "OPENHANDS_BASE_URL", "NVIDIA_BASE_URL", "NVIDIA_MODEL",
             ):
                 if os.getenv(key):
                     env[key] = os.environ[key]
