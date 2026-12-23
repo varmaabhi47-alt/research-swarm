@@ -9,9 +9,6 @@ from pathlib import Path
 import pytest
 
 docker = pytest.importorskip("docker")
-pytest.importorskip("openhands.workspace")
-
-from openhands.workspace import DockerWorkspace
 from research_swarm.egress_gateway import EgressGateway
 
 

@@ -23,11 +23,13 @@ class Store:
 class Network:
     id = "a" * 64
     name = "rs-code-test"
-    attrs = {
-        "Internal": True,
-        "EnableIPv6": False,
-        "IPAM": {"Config": [{"Subnet": "172.29.0.0/24"}]},
-    }
+
+    def __init__(self):
+        self.attrs = {
+            "Internal": True,
+            "EnableIPv6": False,
+            "IPAM": {"Config": [{"Subnet": "172.29.0.0/24"}]},
+        }
 
     def reload(self):
         return None
@@ -46,7 +48,8 @@ class Networks:
 
 
 class FakeContainer:
-    attrs = {"HostConfig": {"NetworkMode": "rs-code-test"}}
+    def __init__(self):
+        self.attrs = {"HostConfig": {"NetworkMode": "rs-code-test"}}
 
     def update(self, **kwargs):
         self.limits = kwargs
@@ -118,6 +121,7 @@ def test_openhands_lifecycle_callbacks_are_persisted_with_active_d1_lease(
     pytest.importorskip("openhands.workspace")
     import openhands.sdk
     import openhands.workspace
+
     import research_swarm.coding_runtime
 
     monkeypatch.setattr(openhands.sdk, "Conversation", FakeConversation)

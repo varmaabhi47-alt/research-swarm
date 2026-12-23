@@ -208,7 +208,7 @@ class DockerAssignmentDispatcher:
                 def run_conversation() -> None:
                     try:
                         conversation.run()
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001
                         run_errors.append(exc)
 
                 runner = threading.Thread(
