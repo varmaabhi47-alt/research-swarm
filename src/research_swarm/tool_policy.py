@@ -25,7 +25,11 @@ def tools_for_specialist(
     available_tools: dict[str, Callable[..., Any]] | None = None,
 ) -> list[Callable[..., Any]]:
     """Return only explicitly granted tools for a role; unknown roles get none."""
-    registry = available_tools or {"fetch_public_page": fetch_public_page}
+    registry = (
+        available_tools
+        if available_tools is not None
+        else {"fetch_public_page": fetch_public_page}
+    )
     allowed = _TOOL_GRANTS.get(role, frozenset())
     unknown = allowed.difference(registry)
     if unknown:
