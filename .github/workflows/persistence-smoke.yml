@@ -2,7 +2,7 @@ name: D1 persistence smoke test
 
 on:
   push:
-    branches: [feat/cloudflare-d1-persistence]
+    branches: [feat/cloudflare-d1-persistence, feat/mission-runtime-safety]
   workflow_dispatch:
 
 permissions:
@@ -43,14 +43,22 @@ jobs:
         run: |
           python - <<'PY'
           import os, urllib.request, json
-          sql = open("migrations/0001_runtime.sql", encoding="utf-8").read()
+          import pathlib
           url = f"https://api.cloudflare.com/client/v4/accounts/{os.environ['CLOUDFLARE_ACCOUNT_ID']}/d1/database/{os.environ['D1_DATABASE_ID']}/query"
-          req = urllib.request.Request(url, data=json.dumps({"sql": sql}).encode(), headers={"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}", "Content-Type": "application/json"})
-          with urllib.request.urlopen(req, timeout=30) as response:
-              payload = json.load(response)
-          if not payload.get("success"):
-              raise SystemExit("D1 schema migration failed")
-          print("D1 schema ready")
+          headers = {"Authorization": f"Bearer {os.environ['CLOUDFLARE_API_TOKEN']}", "Content-Type": "application/json"}
+          def query(sql):
+              req = urllib.request.Request(url, data=json.dumps({"sql": sql}).encode(), headers=headers)
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  payload = json.load(response)
+              if not payload.get("success"):
+                  raise SystemExit("D1 schema migration failed")
+              return payload.get("result") or []
+          query(pathlib.Path("migrations/0001_runtime.sql").read_text(encoding="utf-8"))
+          columns = query("PRAGMA table_info(swarm_approvals)")
+          if not any(row["name"] == "consumed_at" for row in columns[0].get("results", [])):
+              query("ALTER TABLE swarm_approvals ADD COLUMN consumed_at INTEGER")
+          query(pathlib.Path("migrations/0002_mission_runtime.sql").read_text(encoding="utf-8"))
+          print("D1 schema and runtime triggers ready")
           PY
       - name: Write checkpoint (process one)
         run: |
