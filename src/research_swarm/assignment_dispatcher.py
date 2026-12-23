@@ -73,21 +73,25 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
         return original_run_docker(command, env)
 
     docker_module._run_docker = secure_run_docker
-    original_env: dict[str, str | None] = {}
-    for key, fallback in (
-        ("HTTP_PROXY", "http://127.0.0.1:9"),
-        ("HTTPS_PROXY", "http://127.0.0.1:9"),
-        ("NO_PROXY", "localhost,127.0.0.1,::1"),
-    ):
-        if not os.environ.get(key):
-            original_env[key] = None
-            os.environ[key] = fallback
+    # Keep the coordinator's localhost health check off any inherited proxy,
+    # while giving the container the assignment's explicit egress proxy.
+    proxy_env = {
+        "HTTP_PROXY": proxy_url,
+        "HTTPS_PROXY": proxy_url,
+        "http_proxy": proxy_url,
+        "https_proxy": proxy_url,
+        "NO_PROXY": "localhost,127.0.0.1,::1",
+        "no_proxy": "localhost,127.0.0.1,::1",
+    }
+    original_env: dict[str, str | None] = {
+        key: os.environ.get(key) for key in (*proxy_env, "OH_SESSION_API_KEYS_0")
+    }
+    os.environ.update(proxy_env)
 
     # The Agent Server requires an authenticated session even for its health
     # endpoint. Use a per-workspace ephemeral key when the deployment has not
     # configured one; DockerWorkspace reads the same value for client auth.
     if not os.environ.get("OH_SESSION_API_KEYS_0") and not os.environ.get("SESSION_API_KEY"):
-        original_env["OH_SESSION_API_KEYS_0"] = None
         os.environ["OH_SESSION_API_KEYS_0"] = secrets.token_urlsafe(32)
 
     try:
@@ -105,6 +109,7 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = original
+
 
 
 class DockerAssignmentDispatcher:
