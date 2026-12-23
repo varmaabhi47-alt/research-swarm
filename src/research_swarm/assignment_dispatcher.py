@@ -75,6 +75,15 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
         return original_run_docker(command, env)
 
     docker_module._run_docker = secure_run_docker
+    missing_env = {}
+    for key, fallback in (
+        ("HTTP_PROXY", "http://127.0.0.1:9"),
+        ("HTTPS_PROXY", "http://127.0.0.1:9"),
+        ("NO_PROXY", "localhost,127.0.0.1,::1"),
+    ):
+        if not os.environ.get(key):
+            missing_env[key] = None
+            os.environ[key] = fallback
     try:
         return DockerWorkspace(
             server_image=server_image,
@@ -85,6 +94,9 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
         )
     finally:
         docker_module._run_docker = original_run_docker
+        for key, original in missing_env.items():
+            if original is None:
+                os.environ.pop(key, None)
 
 
 class DockerAssignmentDispatcher:
