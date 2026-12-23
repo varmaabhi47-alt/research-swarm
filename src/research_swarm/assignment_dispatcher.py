@@ -267,15 +267,15 @@ class DockerAssignmentDispatcher:
             EgressGateway._remove_host_firewall(bridge_interface, subnet)
             try:
                 network.remove()
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("OpenHands network cleanup failed: %s", exc)
             try:
                 self.supervisor.record_event(
                     mission_id, assignment_id, assignment_id,
                     {"kind": "openhands_cleaned", "message": "OpenHands workspace container and network cleaned"},
                 )
-            except Exception:
-                pass
+            except Exception as exc:  # noqa: BLE001
+                logger.debug("OpenHands cleanup event could not be persisted: %s", exc)
             if workspace_path.exists():
                 for child in workspace_path.iterdir():
                     if child.is_file() or child.is_symlink():
