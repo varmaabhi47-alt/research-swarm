@@ -1,4 +1,4 @@
-# System architecture (proposal)
+# System architecture
 
 **Product:** web-dashboard-only autonomous agent swarm  
 **Budget target:** ₹0 / $0; no automatic paid billing  
@@ -13,19 +13,26 @@
 - Finance research and backtesting are supported; live orders and movement of money are disabled.
 - Cybersecurity work is limited to defensive analysis, CTFs and explicitly authorized targets.
 
-## Proposed layers
+## Implemented foundation
 
-1. **Dashboard:** static web app hosted on GitHub Pages. It must not contain provider credentials.
-2. **Job trigger:** GitHub Actions workflow dispatch and scheduled workflows for bounded runs. This is not an always-on server.
-3. **Orchestration:** evaluate LangGraph for graph-based mission state, checkpointing, resumability and approval interrupts.
-4. **Specialist runtimes:** evaluate OpenHands SDK for coding tasks; evaluate FinRobot for finance workflows; evaluate security tooling only after its licensing and isolation review.
-5. **Tool protocol:** MCP-compatible adapters and individually audited MCP servers.
-6. **Model gateway:** configurable provider interface, initially NVIDIA API when a valid secret is configured; no model key committed to the repository.
-7. **Persistence:** select a free, durable option only after validating quotas, retention, concurrency and GitHub Actions compatibility. Git commits/artifacts may hold non-secret run records, but are not a substitute for a transactional database.
+1. **Orchestration:** [LangGraph](https://github.com/langchain-ai/langgraph) (MIT) is the execution engine. `src/research_swarm/mission_graph.py` implements a checkpointed plan → specialist execution → synthesis graph. Planner, specialist and synthesizer functions are injected adapters, so provider and tool implementations remain replaceable.
+2. **Persistence:** Cloudflare D1 stores LangGraph checkpoints; `MissionStore` provides atomic claims, lease fencing, approval records, ordered events and idempotency primitives.
+3. **Model adapter:** official NVIDIA LangChain integration is configurable through environment secrets. Tests do not make paid inference calls.
+4. **Validation:** tests cover registered-specialist enforcement, bounded assignment count, empty-task rejection and failure-blocked synthesis.
+
+## Next integration layers
+
+1. **Specialist runtimes:** evaluate [OpenHands Software Agent SDK](https://github.com/OpenHands/software-agent-sdk) for isolated coding tasks; integrate only after verifying the exact NVIDIA-compatible model configuration and a zero-cost execution path.
+2. **Tool interoperability:** use MCP-compatible interfaces only for individually reviewed servers. Each server gets least-privilege credentials and a separate allowlist; no arbitrary tool auto-discovery/execution.
+3. **Finance and security specialists:** reuse selected FinRobot workflows only after removing paid data dependencies; security tooling remains isolated and restricted to authorized targets.
+4. **Dashboard:** static GitHub Pages frontend. It must not contain provider or D1 credentials.
+5. **Job trigger:** GitHub Actions workflow dispatch and scheduled workflows for bounded runs. This is not an always-on server.
 
 ## Mission lifecycle
 
-queued -> planning -> awaiting_approval (when required) -> running -> validating -> completed | failed | cancelled
+queued → planning → running → validating → completed | failed | cancelled
+
+Sensitive actions can transition into an approval wait before execution. A failed specialist blocks synthesis rather than producing a passing-looking result. Persisted LangGraph state is keyed by mission ID; mission lifecycle transitions must also be connected to `MissionStore` before claiming full end-to-end crash recovery.
 
 Every mission should record:
 - immutable mission ID and input;
@@ -34,8 +41,6 @@ Every mission should record:
 - evidence/source references;
 - approval decisions;
 - validation results and final outcome.
-
-A failed or interrupted mission must resume from persisted state without repeating already-committed irreversible actions. Tool actions should be idempotent where possible.
 
 ## Approval boundary
 
@@ -53,7 +58,7 @@ Agents may autonomously research, draft code, run tests in isolated environments
 
 GitHub Pages serves the dashboard only. GitHub Actions provides finite runner jobs with quotas and time limits; it does not provide a continuously running backend. A genuinely always-on agent service or hosted database may require a separate provider and may violate the zero-cost constraint. The initial architecture therefore favors user-triggered/scheduled bounded missions and must expose when a run is waiting for a runner.
 
-## Non-goals for the first milestone
+## Non-goals
 
 - No Telegram bots or Telegram interface.
 - No live trading or autonomous financial transactions.
