@@ -15,7 +15,7 @@ def main() -> None:
     mission_id = f"checkpoint-lease-smoke-{suffix}"
     saver = D1CheckpointSaver()
     store = MissionStore(saver)
-    store.create_mission(mission_id, {"task": "checkpoint lease smoke"})
+    store.create_mission(mission_id, {"task": "checkpoint lease smoke", "kind": "smoke"})
     first = store.claim_mission(mission_id, "smoke-worker-a", lease_seconds=90)
     config = {"configurable": {"thread_id": mission_id}}
 
@@ -56,7 +56,7 @@ def main() -> None:
                     "channel_values": {"value": "stale"},
                     "channel_versions": {"value": 2},
                     "versions_seen": {},
-                "pending_sends": [],
+                    "pending_sends": [],
                 },
                 {"source": "stale-worker"},
                 {},
