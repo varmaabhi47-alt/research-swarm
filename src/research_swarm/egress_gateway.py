@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import tempfile
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -61,7 +62,7 @@ forwarded_for delete
 via off
 """
 
-    def open(self, assignment_id: str, domains: tuple[str, ...]) -> EgressSession:
+    def open(self, assignment_id: str, domains: tuple[str, ...], *, mission_id: str, lease_owner: str, lease_token: str) -> EgressSession:
         config = tempfile.NamedTemporaryFile(
             mode="w", prefix="research-swarm-squid-", suffix=".conf", delete=False
         )
@@ -77,6 +78,9 @@ via off
                 labels={
                     "research-swarm.managed": "true",
                     "research-swarm.assignment": assignment_id,
+                    "research-swarm.mission": mission_id,
+                    "research-swarm.lease-owner": lease_owner,
+                    "research-swarm.lease-token-sha256": hashlib.sha256(lease_token.encode()).hexdigest(),
                     "research-swarm.kind": "egress-network",
                 },
             )
@@ -95,6 +99,7 @@ via off
                     labels={
                         "research-swarm.managed": "true",
                         "research-swarm.assignment": assignment_id,
+                        "research-swarm.mission": mission_id,
                         "research-swarm.kind": "egress-gateway",
                     },
                 )
