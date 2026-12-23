@@ -43,7 +43,7 @@ jobs:
       - name: Build and smoke-test the isolated Browser Use worker image
         run: |
           docker build -f Dockerfile.browser-worker -t research-swarm-browser-worker:ci .
-          docker run --rm --entrypoint python research-swarm-browser-worker:ci -c "import browser_use; import playwright; import research_swarm.worker_entrypoint"
+          docker run --rm --entrypoint python research-swarm-browser-worker:ci -c "from browser_use import Agent, Browser, ChatOpenAI; import playwright; import research_swarm.worker_entrypoint"
           BROWSER_IMAGE="$(docker image inspect research-swarm-browser-worker:ci --format '{{.Id}}')"
           test -n "$BROWSER_IMAGE"
           echo "RS_BROWSER_WORKER_IMAGE=$BROWSER_IMAGE" >> "$GITHUB_ENV"
