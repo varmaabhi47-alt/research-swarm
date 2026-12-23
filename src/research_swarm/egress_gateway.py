@@ -68,6 +68,10 @@ class EgressGateway:
         forward_rule = [
             "-i", bridge_interface, "-s", subnet, "!", "-d", subnet, "-j", "DROP"
         ]
+        forward_established = [
+            "-i", bridge_interface, "-s", subnet,
+            "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT",
+        ]
         for chain, rule in (("INPUT", input_drop), ("DOCKER-USER", forward_rule)):
             exists = cls._iptables("-C", chain, *rule, check=False)
             if exists.returncode != 0:
@@ -75,9 +79,13 @@ class EgressGateway:
         # Allow only return traffic for host-initiated connections (e.g. the
         # OpenHands Agent Server health/API port published on loopback). New
         # connections from a worker to host services remain blocked below.
-        exists = cls._iptables("-C", "INPUT", *input_established, check=False)
-        if exists.returncode != 0:
-            cls._iptables("-I", "INPUT", "1", *input_established)
+        for chain, rule in (
+            ("INPUT", input_established),
+            ("DOCKER-USER", forward_established),
+        ):
+            exists = cls._iptables("-C", chain, *rule, check=False)
+            if exists.returncode != 0:
+                cls._iptables("-I", chain, "1", *rule)
 
     @classmethod
     def _remove_host_firewall(cls, bridge_interface: str, subnet: str) -> None:
@@ -89,9 +97,14 @@ class EgressGateway:
         forward_rule = [
             "-i", bridge_interface, "-s", subnet, "!", "-d", subnet, "-j", "DROP"
         ]
+        forward_established = [
+            "-i", bridge_interface, "-s", subnet,
+            "-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT",
+        ]
         for chain, rule in (
             ("INPUT", input_established),
             ("INPUT", input_drop),
+            ("DOCKER-USER", forward_established),
             ("DOCKER-USER", forward_rule),
         ):
             try:
