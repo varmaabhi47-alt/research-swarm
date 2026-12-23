@@ -28,10 +28,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      NVIDIA_API_KEY: \${{ secrets.NVIDIA_API_KEY }}
-      CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-      D1_DATABASE_ID: \${{ secrets.D1_DATABASE_ID }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
       PYTHONUNBUFFERED: "1"
     steps:
       - name: Check out source
@@ -57,5 +57,5 @@ jobs:
 
       - name: Process bounded mission batch
         env:
-          MAX_MISSIONS: \${{ inputs.max_missions || '1' }}
+          MAX_MISSIONS: ${{ inputs.max_missions || '1' }}
         run: python -m research_swarm.run_worker --max-missions "$MAX_MISSIONS"
