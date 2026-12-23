@@ -59,8 +59,6 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
                 "--pids-limit=256",
                 "--memory=2g",
                 "--cpus=2",
-                "--tmpfs=/tmp:rw,nosuid,nodev,size=1g,mode=1777",
-                "--tmpfs=/home/openhands/.cache:rw,nosuid,nodev,size=128m,uid=10001,gid=10001",
             ]
         env = dict(process_env)
         env.update({
@@ -239,7 +237,7 @@ class DockerAssignmentDispatcher:
                 security = host_config.get("SecurityOpt") or []
                 if (
                     host_config.get("NetworkMode") != network.name
-                    or not host_config.get("ReadonlyRootfs")
+                    or host_config.get("ReadonlyRootfs")
                     or "ALL" not in (host_config.get("CapDrop") or [])
                     or not any("no-new-privileges" in item for item in security)
                     or config.get("User") in (None, "", "0", "root")
