@@ -84,7 +84,7 @@ class EgressGateway:
         normalized = tuple(dict.fromkeys(domain.lower().rstrip(".") for domain in domains))
         if any(not _valid_domain_pattern(domain) or domain.startswith("*.") for domain in normalized):
             raise ValueError("Only exact DNS domain names are accepted by the egress gateway")
-        entries = " ".join(f".{domain} {domain}" for domain in normalized)
+        entries = " ".join(normalized)
         return f"""http_port 3128
 pid_filename /tmp/squid.pid
 acl Safe_ports port 443
