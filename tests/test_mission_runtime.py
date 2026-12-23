@@ -136,3 +136,11 @@ def test_failure_transition_requires_current_fencing_token(store):
     failed = store.fail_mission("m1", "worker-a", claim["lease_token"], "oops", now=102)
     assert failed["status"] == "failed"
     assert failed["lease_token"] is None
+
+
+def test_targeted_claim_does_not_consume_another_queued_mission(store):
+    store.create_mission("older", {}, now=100)
+    store.create_mission("target", {}, now=101)
+    claim = store.claim_mission("target", "smoke-worker", now=102)
+    assert claim["mission_id"] == "target"
+    assert store.get_mission("older")["status"] == "queued"
