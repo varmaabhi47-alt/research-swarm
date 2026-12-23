@@ -23,7 +23,7 @@ def test_squid_policy_rejects_wildcard_and_invalid_domains():
         EgressGateway._config(("127.0.0.1",))
 
 
-def test_host_firewall_allows_only_established_replies_before_dropping_worker_input(monkeypatch):
+def test_host_firewall_allows_established_replies_before_worker_drops(monkeypatch):
     from types import SimpleNamespace
 
     calls = []
@@ -36,8 +36,18 @@ def test_host_firewall_allows_only_established_replies_before_dropping_worker_in
     EgressGateway._install_host_firewall("br-test", "172.20.0.0/24")
 
     input_insertions = [call for call in calls if call[0:2] == ("-I", "INPUT")]
+    forward_insertions = [call for call in calls if call[0:2] == ("-I", "DOCKER-USER")]
     assert len(input_insertions) == 2
-    assert "ESTABLISHED,RELATED" in input_insertions[-1]
-    assert input_insertions[-1].index("ESTABLISHED,RELATED") < input_insertions[-1].index("-j")
-    assert input_insertions[-1][2] == "1"
+    assert len(forward_insertions) == 2
+    for insertion in (input_insertions[-1], forward_insertions[-1]):
+        assert "ESTABLISHED,RELATED" in insertion
+        assert insertion.index("ESTABLISHED,RELATED") < insertion.index("-j")
+        assert insertion[2] == "1"
     assert input_insertions[-2][2] == "1"
+    assert forward_insertions[-2][2] == "1"
+
+    calls.clear()
+    EgressGateway._remove_host_firewall("br-test", "172.20.0.0/24")
+    deletions = [call for call in calls if call[0] == "-D"]
+    assert any(call[1] == "DOCKER-USER" and "ESTABLISHED,RELATED" in call for call in deletions)
+    assert any(call[1] == "DOCKER-USER" and "!" in call for call in deletions)
