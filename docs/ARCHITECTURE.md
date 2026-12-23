@@ -19,23 +19,25 @@
 2. **NVIDIA agents:** `nvidia_agents.py` uses the already-installed official `langchain-nvidia-ai-endpoints` package. The planner, each specialist, and synthesizer receive separate strict structured-output schemas. Specialist names are allowlisted; no arbitrary tool execution is exposed.
 3. **Evidence guard:** specialist reports separate findings, evidence references and uncertainties. When no specialist returns evidence, synthesis confidence is forced to low and an explicit evidence gap is added. This is a guardrail, not independent verification that cited sources are genuine.
 4. **Persistence:** Cloudflare D1 stores LangGraph checkpoints; `MissionStore` provides atomic claims, lease fencing, approval records, ordered events and idempotency primitives.
-5. **Validation:** offline tests use fake model adapters; they do not make NVIDIA inference calls or incur provider usage.
+5. **Worker bridge:** `mission_worker.py` claims one queued mission, starts a lease-heartbeat thread during graph execution, resumes the graph with the durable mission ID as its LangGraph thread ID, and writes completed/failed state only through the current lease token.
+6. **Validation:** offline tests use fake model adapters and SQLite-backed D1-compatible lifecycle tests; they do not make NVIDIA inference calls or incur provider usage.
 
-## Next integration layers
+## Remaining integration and safety work
 
-1. **Lifecycle integration:** connect LangGraph execution to `MissionStore` claims, lease renewal, terminal transitions and crash recovery before claiming end-to-end resumability.
-2. **Research tools:** select mature open-source MCP-compatible search/retrieval adapters and audit each server, its license, data policy, credentials and free usage limits before enabling it.
-3. **Coding specialist:** evaluate [OpenHands Software Agent SDK](https://github.com/OpenHands/software-agent-sdk) for isolated coding tasks; integrate only after confirming a zero-cost execution path and least-privilege sandboxing.
-4. **Dashboard:** static GitHub Pages frontend. It must not contain provider or D1 credentials.
-5. **Job trigger:** GitHub Actions workflow dispatch and scheduled workflows for bounded runs. This is not an always-on server.
+1. **Checkpoint fencing:** the D1 checkpoint saver currently does not include the mission lease token in checkpoint write predicates. A worker that loses its lease could still write a checkpoint while a replacement worker is starting. Do not run concurrent workers against the same mission until checkpoint writes are lease-fenced atomically.
+2. **Crash recovery validation:** LangGraph checkpoint IDs are persisted by mission ID, but restart behavior must be tested at each graph boundary against real D1 before claiming exact-turn recovery.
+3. **Research tools:** select mature open-source MCP-compatible search/retrieval adapters and audit each server, its license, data policy, credentials and free usage limits before enabling it.
+4. **Coding specialist:** evaluate [OpenHands Software Agent SDK](https://github.com/OpenHands/software-agent-sdk) for isolated coding tasks; integrate only after confirming a zero-cost execution path and least-privilege sandboxing.
+5. **Dashboard:** static GitHub Pages frontend. It must not contain provider or D1 credentials.
+6. **Job trigger:** GitHub Actions workflow dispatch and scheduled workflows for bounded runs. This is not an always-on server.
 
 ## Mission lifecycle
 
-queued → planning → running → validating → completed | failed | cancelled
+queued → running → completed | failed | waiting_approval → queued | cancelled
 
-Sensitive actions can transition into an approval wait before execution. A failed specialist blocks synthesis. Persisted LangGraph state is keyed by mission ID; mission lifecycle transitions must also be connected to `MissionStore` before claiming full end-to-end crash recovery.
+A worker claims queued missions with a unique lease token. It renews that lease while the graph is executing; expired leases can be reclaimed, and the old token cannot finalize the mission. A failed specialist blocks synthesis. LangGraph state is keyed by mission ID, but exact-turn crash recovery is not yet certified until checkpoint writes are fenced and restart tests pass.
 
-Every mission should record:
+Sensitive actions can transition into an approval wait before execution. Every mission should record:
 - immutable mission ID and input;
 - plan and agent assignments;
 - tool calls, timestamps and bounded retry counts;
