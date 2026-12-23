@@ -168,8 +168,8 @@ def test_openhands_lifecycle_callbacks_are_persisted_with_active_d1_lease(
         dispatcher.unbind_lease()
 
     assert result["summary"] == "Inspected the supplied code and found one issue."
-    assert client.networks.created[0]["internal"] is True
-    assert client.networks.created[0]["enable_ipv6"] is False
+    assert fake_network.attrs["Internal"] is True
+    assert fake_network.attrs["EnableIPv6"] is False
     activity = [event for event in store.events if event[1] == "worker_activity"]
     assert len(activity) == 1
     assert activity[0][0] == "mission-openhands"
