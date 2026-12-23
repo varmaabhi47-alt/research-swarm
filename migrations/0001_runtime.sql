@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS swarm_approvals (
   requested_action_json TEXT NOT NULL,
   decided_by TEXT,
   decided_at INTEGER,
+  consumed_at INTEGER,
   created_at INTEGER NOT NULL,
   UNIQUE (mission_id, approval_key),
   FOREIGN KEY (mission_id) REFERENCES swarm_missions(mission_id) ON DELETE CASCADE
