@@ -66,16 +66,18 @@ require a running supervisor host and a separately deployed dashboard API.
 ## Recovery and limitations
 
 The D1 mission lease remains the authority for who may execute a mission.
-Container labels make orphan discovery possible, but a production deployment
-still needs a reconciler that lists managed containers, checks the current D1
-lease token/owner, and safely stops stale containers. Do not start a second
-worker merely because a container heartbeat is late.
+`reconcile_orphans()` lists managed containers and retains one only when
+the D1 mission is still running, its lease is unexpired, and its lease-owner
+and SHA-256 token fingerprint match the container labels. Stale or unverifiable
+containers are stopped and removed. The raw lease token is never placed in a
+Docker label. Event writes can also be fenced against the current live lease.
+Do not start a second worker merely because a container heartbeat is late.
 
-The current supervisor provides bounded container lifecycle and event
-persistence primitives; it does not yet automatically dispatch a LangGraph
-assignment into an OpenHands conversation, stream Browser Use's internal
-step callbacks, or reconcile orphan containers after supervisor process death.
-Those end-to-end adapters require a live Docker host for integration testing.
+The current supervisor provides bounded container lifecycle, lease-fenced
+event persistence, and orphan reconciliation primitives. It does not yet
+automatically dispatch a LangGraph assignment into an OpenHands conversation
+or stream Browser Use's internal step callbacks. Those end-to-end adapters
+require a live Docker host and an audited egress policy for integration testing.
 The CI job uses a fake Docker client and proves policy/lifecycle behavior, not
 that Docker is available in GitHub Actions.
 
