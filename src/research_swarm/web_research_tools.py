@@ -58,13 +58,15 @@ def fetch_public_page(url: str) -> dict[str, str | int]:
     headers = {"User-Agent": "ResearchSwarm/0.1 (+read-only public research)"}
     for redirect_count in range(_MAX_REDIRECTS + 1):
         _validate_public_https_url(current_url)
-        with httpx.Client(
-            timeout=_TIMEOUT_SECONDS,
-            follow_redirects=False,
-            trust_env=False,
-            headers=headers,
-        ) as client:
-            with client.stream("GET", current_url) as response:
+        with (
+            httpx.Client(
+                timeout=_TIMEOUT_SECONDS,
+                follow_redirects=False,
+                trust_env=False,
+                headers=headers,
+            ) as client,
+            client.stream("GET", current_url) as response,
+        ):
                 if response.status_code in {301, 302, 303, 307, 308}:
                     location = response.headers.get("location")
                     if not location or redirect_count >= _MAX_REDIRECTS:
