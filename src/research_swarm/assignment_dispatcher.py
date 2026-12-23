@@ -203,8 +203,16 @@ class DockerAssignmentDispatcher:
                     + "\nReturn a concise final report. Separate observed evidence from "
                     + "assumptions; never invent citations or claim unperformed work."
                 )
+                run_errors: list[Exception] = []
+
+                def run_conversation() -> None:
+                    try:
+                        conversation.run()
+                    except Exception as exc:
+                        run_errors.append(exc)
+
                 runner = threading.Thread(
-                    target=conversation.run,
+                    target=run_conversation,
                     name=f"openhands-run-{assignment_id}",
                     daemon=True,
                 )
@@ -220,6 +228,8 @@ class DockerAssignmentDispatcher:
                         {"kind": "openhands_timeout", "message": f"Exceeded {self.openhands_timeout}s"},
                     )
                     raise TimeoutError(f"OpenHands assignment exceeded {self.openhands_timeout} seconds")
+                if run_errors:
+                    raise RuntimeError("OpenHands Conversation execution failed") from run_errors[0]
                 status = str(getattr(conversation.state.execution_status, "value", "unknown"))
                 if status != "finished":
                     raise RuntimeError(f"OpenHands ended in non-success state: {status}")
