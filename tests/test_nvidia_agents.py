@@ -197,6 +197,43 @@ def test_structured_json_runnable_extracts_fenced_and_prefixed_json():
         ) == {"answer": "ok"}
 
 
+
+def test_structured_json_runnable_reports_empty_provider_response_without_retry():
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}},
+              "required": ["answer"], "additionalProperties": False}
+
+    class Bound:
+        def __init__(self):
+            self.calls = 0
+
+        def invoke(self, prompt):
+            self.calls += 1
+            return type("Message", (), {
+                "content": "",
+                "response_metadata": {
+                    "finish_reason": "length",
+                    "model_name": "test-model",
+                    "token_usage": {"prompt_tokens": 12, "completion_tokens": 0,
+                                    "total_tokens": 12},
+                },
+                "usage_metadata": {"input_tokens": 12, "output_tokens": 0,
+                                   "total_tokens": 12},
+                "additional_kwargs": {"refusal": ""},
+                "id": "provider-response-id",
+            })()
+
+    bound = Bound()
+    with pytest.raises(ValueError, match="empty structured response") as error:
+        nvidia_agents._StructuredJsonRunnable(bound, schema).invoke("test")
+    message = str(error.value)
+    assert bound.calls == 1
+    assert "finish_reason" in message
+    assert "length" in message
+    assert "completion_tokens" in message
+    assert "output_tokens" in message
+    assert "response_id_present=True" in message
+    assert "provider-response-id" not in message
+
 def test_structured_json_runnable_repairs_once_and_revalidates():
     schema = {"type": "object", "properties": {"answer": {"type": "string"}},
               "required": ["answer"], "additionalProperties": False}

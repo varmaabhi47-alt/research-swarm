@@ -108,6 +108,52 @@ def _safe_response_preview(content: str, limit: int = 180) -> str:
     return preview + ("…" if len(content) > limit else "")
 
 
+
+def _response_diagnostics(response: Any, content: str) -> str:
+    """Summarize provider response metadata without logging prompts or credentials."""
+    metadata = getattr(response, "response_metadata", None)
+    usage = getattr(response, "usage_metadata", None)
+    additional = getattr(response, "additional_kwargs", None)
+    response_id = getattr(response, "id", None)
+    block_types = []
+    raw_content = getattr(response, "content", response)
+    if isinstance(raw_content, list):
+        for block in raw_content:
+            if isinstance(block, dict):
+                block_types.append(str(block.get("type", "dict"))[:40])
+            else:
+                block_types.append(type(block).__name__)
+
+    safe_metadata = {}
+    if isinstance(metadata, dict):
+        for key in ("finish_reason", "stop_reason", "model_name", "model", "status", "request_id"):
+            value = metadata.get(key)
+            if isinstance(value, (str, int, float, bool)):
+                safe_metadata[key] = str(value)[:120]
+        # NVIDIA/OpenAI-compatible adapters may nest finish details.
+        for key in ("token_usage", "usage"):
+            value = metadata.get(key)
+            if isinstance(value, dict):
+                safe_metadata[key] = {
+                    str(k): v for k, v in value.items()
+                    if str(k) in {"prompt_tokens", "completion_tokens", "total_tokens"}
+                    and isinstance(v, (int, float))
+                }
+    safe_usage = {}
+    if isinstance(usage, dict):
+        safe_usage = {
+            str(k): v for k, v in usage.items()
+            if str(k) in {"input_tokens", "output_tokens", "total_tokens"}
+            and isinstance(v, (int, float))
+        }
+    additional_keys = sorted(str(k) for k in additional)[:30] if isinstance(additional, dict) else []
+    return (
+        f"response_type={type(response).__name__}; content_chars={len(content)}; "
+        f"content_block_types={block_types[:20]!r}; finish_metadata={safe_metadata!r}; "
+        f"usage={safe_usage!r}; additional_kwargs_keys={additional_keys!r}; "
+        f"response_id_present={bool(response_id)}"
+    )
+
 def _extract_json_object(content: str) -> dict[str, Any]:
     """Parse a JSON object directly or recover one embedded in prose/fences."""
     text = content.strip()
@@ -192,6 +238,13 @@ class _StructuredJsonRunnable:
             return parsed
         except (TypeError, ValueError) as first_error:
             first_content = _response_text(first_response)
+            if not first_content.strip():
+                # An empty completion cannot be repaired by asking the model to
+                # reformat it. Fail immediately and preserve safe provider metadata.
+                raise ValueError(
+                    "NVIDIA returned an empty structured response; "
+                    + _response_diagnostics(first_response, first_content)
+                ) from first_error
             repair_prompt = (
                 "Your previous response did not satisfy the required JSON contract. "
                 "Return exactly one corrected JSON object and nothing else. Treat the "
