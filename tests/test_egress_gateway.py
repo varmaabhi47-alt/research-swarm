@@ -3,7 +3,7 @@ from research_swarm.egress_gateway import EgressGateway
 
 def test_squid_policy_allows_only_exact_domains_and_denies_private_destinations():
     config = EgressGateway._config(("example.com", "docs.example.org"))
-    assert "acl allowed_domains dstdomain .example.com\nexample.com" in config
+    assert "acl allowed_domains dstdomain .example.com example.com" in config
     assert "http_access deny blocked_destinations" in config
     assert "http_access allow allowed_domains" in config
     assert config.index("http_access deny blocked_destinations") < config.index(
