@@ -25,16 +25,24 @@ def _firewall(binary: str, *args: str, check: bool = True) -> subprocess.Complet
 
 def _install_uid_egress_block(uid: int) -> list[tuple[str, tuple[str, ...]]]:
     rules = []
-    for binary in ("iptables", "ip6tables"):
-        executable = shutil.which(binary)
-        if not executable:
-            raise RuntimeError(f"{binary} is required; refusing unrestricted coordinator egress")
-        rule = ("-m", "owner", "--uid-owner", str(uid), "!", "-o", "lo", "-j", "REJECT")
-        if _firewall(executable, "-C", "OUTPUT", *rule, check=False).returncode == 0:
-            raise RuntimeError("Coordinator egress firewall rule already exists; refusing ambiguous cleanup")
-        _firewall(executable, "-I", "OUTPUT", "1", *rule)
-        rules.append((executable, rule))
-    return rules
+    try:
+        for binary in ("iptables", "ip6tables"):
+            executable = shutil.which(binary)
+            if not executable:
+                raise RuntimeError(
+                    f"{binary} is required; refusing unrestricted coordinator egress"
+                )
+            rule = ("-m", "owner", "--uid-owner", str(uid), "!", "-o", "lo", "-j", "REJECT")
+            if _firewall(executable, "-C", "OUTPUT", *rule, check=False).returncode == 0:
+                raise RuntimeError(
+                    "Coordinator egress firewall rule already exists; refusing ambiguous cleanup"
+                )
+            _firewall(executable, "-I", "OUTPUT", "1", *rule)
+            rules.append((executable, rule))
+        return rules
+    except Exception:
+        _remove_uid_egress_block(rules)
+        raise
 
 
 def _remove_uid_egress_block(rules: list[tuple[str, tuple[str, ...]]]) -> None:
@@ -107,9 +115,13 @@ def main(argv: list[str] | None = None) -> int:
             check=False,
         ).returncode
     finally:
-        _remove_uid_egress_block(rules)
-        session.close()
-        client.close()
+        try:
+            _remove_uid_egress_block(rules)
+        finally:
+            try:
+                session.close()
+            finally:
+                client.close()
 
 
 if __name__ == "__main__":

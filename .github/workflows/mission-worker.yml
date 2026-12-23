@@ -34,6 +34,7 @@ jobs:
       OPENHANDS_BASE_URL: ${{ vars.OPENHANDS_BASE_URL }}
       NVIDIA_BASE_URL: ${{ vars.NVIDIA_BASE_URL }}
       RS_WORKER_MODE: isolated
+      RS_WORKSPACE_ROOT: /tmp/research-swarm-workspaces
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
@@ -72,7 +73,18 @@ jobs:
           test -n "$BROWSER_IMAGE"
           echo "RS_BROWSER_WORKER_IMAGE=$BROWSER_IMAGE" >> "$GITHUB_ENV"
 
-      - name: Process bounded mission batch
+      - name: Prepare dedicated unprivileged coordinator identity
+        run: |
+          getent group docker
+          sudo useradd --system --no-create-home --shell /usr/sbin/nologin --groups docker rs-coordinator || true
+          printf 'rs-coordinator ALL=(root) NOPASSWD: /usr/sbin/iptables *, /usr/sbin/ip6tables *\\n' | sudo tee /etc/sudoers.d/research-swarm-coordinator
+          sudo chmod 0440 /etc/sudoers.d/research-swarm-coordinator
+          sudo visudo -cf /etc/sudoers.d/research-swarm-coordinator
+          sudo mkdir -p "$RS_WORKSPACE_ROOT"
+          sudo chown rs-coordinator:docker "$RS_WORKSPACE_ROOT"
+
+      - name: Process bounded mission batch behind enforced model and D1 egress
         env:
           MAX_MISSIONS: ${{ inputs.max_missions || '1' }}
-        run: python -m research_swarm.run_worker --max-missions "$MAX_MISSIONS"
+        run: |
+          sudo -E -u rs-coordinator env HOME=/tmp "$(command -v python)" -m research_swarm.launch_worker --max-missions "$MAX_MISSIONS"
