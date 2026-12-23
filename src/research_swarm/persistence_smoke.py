@@ -1,18 +1,14 @@
-"""Manual GitHub Actions smoke test for durable LangGraph checkpoints.
-
-Run this module twice with the same thread ID: first with "write", then "read".
-The two invocations use separate Python processes and separate DB connections.
-"""
+"""Manual D1 checkpoint round-trip smoke test across fresh processes."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
-
-from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
 
-from research_swarm.persistence import open_checkpointer
+from langgraph.graph import END, START, StateGraph
+
+from research_swarm.persistence import D1CheckpointSaver
 
 
 class SmokeState(TypedDict):
@@ -28,18 +24,16 @@ def build_graph(checkpointer):
 
 
 async def run(mode: str, thread_id: str) -> None:
+    graph = build_graph(D1CheckpointSaver())
     config = {"configurable": {"thread_id": thread_id}}
-    async with open_checkpointer() as checkpointer:
-        graph = build_graph(checkpointer)
-        if mode == "write":
-            await graph.ainvoke({"marker": thread_id}, config=config)
-            print("Checkpoint written.")
-            return
-
-        snapshot = await graph.aget_state(config)
-        if not snapshot.values or snapshot.values.get("marker") != thread_id:
-            raise RuntimeError("Persisted checkpoint could not be read back.")
-        print("Checkpoint read successfully from a fresh process.")
+    if mode == "write":
+        await graph.ainvoke({"marker": thread_id}, config=config)
+        print("Checkpoint written.")
+        return
+    snapshot = await graph.aget_state(config)
+    if not snapshot.values or snapshot.values.get("marker") != thread_id:
+        raise RuntimeError("Persisted D1 checkpoint could not be read from a fresh process.")
+    print("Checkpoint read successfully from a fresh process.")
 
 
 def main() -> None:
