@@ -39,9 +39,11 @@ def test_checkpoint_blob_round_trip():
 @pytest.fixture
 def sqlite_backed_saver(monkeypatch):
     import sqlite3
+    import threading
     from pathlib import Path
 
-    connection = sqlite3.connect(":memory:")
+    connection = sqlite3.connect(":memory:", check_same_thread=False)
+    connection_lock = threading.Lock()
     connection.row_factory = sqlite3.Row
     schema = Path("migrations/0001_runtime.sql").read_text(encoding="utf-8")
     connection.executescript(schema)
@@ -49,11 +51,12 @@ def sqlite_backed_saver(monkeypatch):
     saver = D1CheckpointSaver("token", "account", "database")
 
     def query(sql, params=()):
-        cursor = connection.execute(sql, tuple(params))
-        if cursor.description is None:
-            connection.commit()
-            return []
-        return [dict(row) for row in cursor.fetchall()]
+        with connection_lock:
+            cursor = connection.execute(sql, tuple(params))
+            if cursor.description is None:
+                connection.commit()
+                return []
+            return [dict(row) for row in cursor.fetchall()]
 
     monkeypatch.setattr(saver, "_query", query)
     yield saver
