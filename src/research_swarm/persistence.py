@@ -6,12 +6,13 @@ as server-side environment variables. No database password is involved.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import os
 import urllib.error
 import urllib.request
-from collections.abc import Iterator, Sequence
+from collections.abc import AsyncIterator, Iterator, Sequence
 from typing import Any
 
 from langgraph.checkpoint.base import (
@@ -38,14 +39,22 @@ def _settings() -> tuple[str, str, str]:
 
 
 class D1CheckpointSaver(BaseCheckpointSaver):
-    """Synchronous LangGraph saver; BaseCheckpointSaver supplies async wrappers.
+    """Synchronous D1 implementation with async wrappers for LangGraph.
 
     Every statement uses bound parameters. Checkpoint and write blobs are stored
-    as base64 text because D1's SQL API accepts JSON string parameters.
+    as base64 text because D1's SQL API accepts JSON string parameters. Async
+    methods delegate blocking HTTP work to worker threads so they do not block
+    LangGraph's event loop.
     """
 
-    def __init__(self, token: str | None = None, account_id: str | None = None,
-                 database_id: str | None = None, *, serde=None):
+    def __init__(
+        self,
+        token: str | None = None,
+        account_id: str | None = None,
+        database_id: str | None = None,
+        *,
+        serde=None,
+    ):
         super().__init__(serde=serde)
         env_token, env_account, env_database = _settings() if not all(
             (token, account_id, database_id)
@@ -61,7 +70,9 @@ class D1CheckpointSaver(BaseCheckpointSaver):
     def _query(self, sql: str, params: Sequence[Any] = ()) -> list[dict[str, Any]]:
         body = json.dumps({"sql": sql, "params": [str(p) for p in params]}).encode()
         request = urllib.request.Request(
-            self.endpoint, data=body, method="POST",
+            self.endpoint,
+            data=body,
+            method="POST",
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Content-Type": "application/json",
@@ -73,7 +84,6 @@ class D1CheckpointSaver(BaseCheckpointSaver):
         except (urllib.error.URLError, TimeoutError) as exc:
             raise RuntimeError("Cloudflare D1 request failed.") from exc
         if not payload.get("success"):
-            # Do not include request headers or token in errors.
             errors = payload.get("errors", [])
             message = errors[0].get("message", "unknown D1 error") if errors else "unknown D1 error"
             raise RuntimeError(f"Cloudflare D1 query failed: {message}")
@@ -116,9 +126,12 @@ class D1CheckpointSaver(BaseCheckpointSaver):
             (thread_id, checkpoint_ns, row["checkpoint_id"]),
         )
         pending = [
-            (w["task_id"], w["channel"], self.serde.loads_typed(
-                self._unblob(w["type"], w["value"])
-            )) for w in writes
+            (
+                w["task_id"],
+                w["channel"],
+                self.serde.loads_typed(self._unblob(w["type"], w["value"])),
+            )
+            for w in writes
         ]
         result_config = {
             "configurable": {
@@ -129,11 +142,13 @@ class D1CheckpointSaver(BaseCheckpointSaver):
         }
         parent = None
         if row["parent_checkpoint_id"]:
-            parent = {"configurable": {
-                "thread_id": thread_id,
-                "checkpoint_ns": checkpoint_ns,
-                "checkpoint_id": row["parent_checkpoint_id"],
-            }}
+            parent = {
+                "configurable": {
+                    "thread_id": thread_id,
+                    "checkpoint_ns": checkpoint_ns,
+                    "checkpoint_id": row["parent_checkpoint_id"],
+                }
+            }
         return CheckpointTuple(
             result_config,
             self.serde.loads_typed(self._unblob(row["type"], row["checkpoint"])),
@@ -142,8 +157,14 @@ class D1CheckpointSaver(BaseCheckpointSaver):
             pending,
         )
 
-    def list(self, config: dict | None, *, filter: dict | None = None,
-             before: dict | None = None, limit: int | None = None) -> Iterator[CheckpointTuple]:
+    def list(
+        self,
+        config: dict | None,
+        *,
+        filter: dict | None = None,
+        before: dict | None = None,
+        limit: int | None = None,
+    ) -> Iterator[CheckpointTuple]:
         clauses: list[str] = []
         params: list[str] = []
         if config:
@@ -161,18 +182,22 @@ class D1CheckpointSaver(BaseCheckpointSaver):
             sql += " LIMIT ?"
             params.append(str(limit))
         for row in self._query(sql, params):
-            if filter and any(json.loads(row["metadata"]).get(k) != v for k, v in filter.items()):
+            if filter and any(
+                json.loads(row["metadata"]).get(k) != v for k, v in filter.items()
+            ):
                 continue
-            cfg = {"configurable": {
-                "thread_id": row["thread_id"], "checkpoint_ns": row["checkpoint_ns"],
-                "checkpoint_id": row["checkpoint_id"],
-            }}
+            cfg = {
+                "configurable": {
+                    "thread_id": row["thread_id"],
+                    "checkpoint_ns": row["checkpoint_ns"],
+                    "checkpoint_id": row["checkpoint_id"],
+                }
+            }
             item = self.get_tuple(cfg)
             if item is not None:
                 yield item
 
-    def put(self, config: dict, checkpoint: dict, metadata: dict,
-            new_versions: dict) -> dict:
+    def put(self, config: dict, checkpoint: dict, metadata: dict, new_versions: dict) -> dict:
         c = config["configurable"]
         thread_id, checkpoint_ns = c["thread_id"], c.get("checkpoint_ns", "")
         kind, blob = self._blob(self.serde.dumps_typed(checkpoint))
@@ -184,23 +209,48 @@ class D1CheckpointSaver(BaseCheckpointSaver):
             "ON CONFLICT(thread_id, checkpoint_ns, checkpoint_id) DO UPDATE SET "
             "parent_checkpoint_id=excluded.parent_checkpoint_id, type=excluded.type, "
             "checkpoint=excluded.checkpoint, metadata=excluded.metadata",
-            (thread_id, checkpoint_ns, checkpoint_id, c.get("checkpoint_id"),
-             kind, blob, json.dumps(metadata, separators=(",", ":"))),
+            (
+                thread_id,
+                checkpoint_ns,
+                checkpoint_id,
+                c.get("checkpoint_id"),
+                kind,
+                blob,
+                json.dumps(metadata, separators=(",", ":")),
+            ),
         )
-        return {"configurable": {
-            "thread_id": thread_id, "checkpoint_ns": checkpoint_ns,
-            "checkpoint_id": checkpoint_id,
-        }}
+        return {
+            "configurable": {
+                "thread_id": thread_id,
+                "checkpoint_ns": checkpoint_ns,
+                "checkpoint_id": checkpoint_id,
+            }
+        }
 
-    def put_writes(self, config: dict, writes: Sequence[tuple[str, Any]],
-                   task_id: str, task_path: str = "") -> None:
+    def put_writes(
+        self,
+        config: dict,
+        writes: Sequence[tuple[str, Any]],
+        task_id: str,
+        task_path: str = "",
+    ) -> None:
         c = config["configurable"]
         rows = []
         for index, (channel, value) in enumerate(writes):
             kind, blob = self._blob(self.serde.dumps_typed(value))
-            rows.append((c["thread_id"], c.get("checkpoint_ns", ""),
-                         c["checkpoint_id"], task_id, task_path,
-                         WRITES_IDX_MAP.get(channel, index), channel, kind, blob))
+            rows.append(
+                (
+                    c["thread_id"],
+                    c.get("checkpoint_ns", ""),
+                    c["checkpoint_id"],
+                    task_id,
+                    task_path,
+                    WRITES_IDX_MAP.get(channel, index),
+                    channel,
+                    kind,
+                    blob,
+                )
+            )
         for row in rows:
             self._query(
                 "INSERT INTO swarm_checkpoint_writes "
@@ -214,6 +264,40 @@ class D1CheckpointSaver(BaseCheckpointSaver):
     def delete_thread(self, thread_id: str) -> None:
         self._query("DELETE FROM swarm_checkpoint_writes WHERE thread_id=?", (thread_id,))
         self._query("DELETE FROM swarm_checkpoints WHERE thread_id=?", (thread_id,))
+
+    async def aget_tuple(self, config: dict) -> CheckpointTuple | None:
+        return await asyncio.to_thread(self.get_tuple, config)
+
+    async def aput(
+        self, config: dict, checkpoint: dict, metadata: dict, new_versions: dict
+    ) -> dict:
+        return await asyncio.to_thread(self.put, config, checkpoint, metadata, new_versions)
+
+    async def aput_writes(
+        self,
+        config: dict,
+        writes: Sequence[tuple[str, Any]],
+        task_id: str,
+        task_path: str = "",
+    ) -> None:
+        await asyncio.to_thread(self.put_writes, config, writes, task_id, task_path)
+
+    async def alist(
+        self,
+        config: dict | None,
+        *,
+        filter: dict | None = None,
+        before: dict | None = None,
+        limit: int | None = None,
+    ) -> AsyncIterator[CheckpointTuple]:
+        items = await asyncio.to_thread(
+            lambda: list(self.list(config, filter=filter, before=before, limit=limit))
+        )
+        for item in items:
+            yield item
+
+    async def adelete_thread(self, thread_id: str) -> None:
+        await asyncio.to_thread(self.delete_thread, thread_id)
 
     def get_next_version(self, current: int | str | None, channel: None = None) -> int:
         return (int(current) + 1) if current is not None else 1
