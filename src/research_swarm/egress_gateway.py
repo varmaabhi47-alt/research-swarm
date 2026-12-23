@@ -114,6 +114,7 @@ via off
         lease_token: str,
         extra_hosts: dict[str, str] | None = None,
         host_port: int | None = None,
+        resource_kind: str = "egress-network",
     ) -> EgressSession:
         path: Path | None = None
         network = None
@@ -140,7 +141,7 @@ via off
                     "research-swarm.lease-token-sha256": hashlib.sha256(
                         lease_token.encode()
                     ).hexdigest(),
-                    "research-swarm.kind": "egress-network",
+                    "research-swarm.kind": resource_kind,
                 },
             )
             bridge_interface = "br-" + network.id[:12]
@@ -173,7 +174,7 @@ via off
                     "research-swarm.managed": "true",
                     "research-swarm.assignment": assignment_id,
                     "research-swarm.mission": mission_id,
-                    "research-swarm.kind": "egress-gateway",
+                    "research-swarm.kind": resource_kind + "-gateway",
                 },
             )
             network.connect(gateway, aliases=["egress-proxy"])
