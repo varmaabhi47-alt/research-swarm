@@ -237,7 +237,7 @@ class DockerAssignmentDispatcher:
         allowed_domains = tuple(str(domain) for domain in domains)
         validate_browser_url(start_url, allowed_domains)
         model_base = os.getenv("OPENHANDS_BASE_URL") or os.getenv("NVIDIA_BASE_URL")
-        model_host = urlsplit(model_base).hostname if model_base else "api.openai.com"
+        model_host = urlsplit(model_base).hostname if model_base else "integrate.api.nvidia.com"
         proxy_domains = tuple(dict.fromkeys((*allowed_domains, model_host)))
         lease = self._active_lease
         if lease is None:
