@@ -1,6 +1,7 @@
 """Exercise the hardened upstream OpenHands DockerWorkspace through Squid."""
 from __future__ import annotations
 
+import base64
 import os
 
 import docker
@@ -75,8 +76,9 @@ print(json.dumps(result), flush=True)
 if not (direct_blocked and allowed_status == 200 and disallowed_blocked and private_ip_blocked):
     raise SystemExit(2)
 '''
+            encoded_probe = base64.b64encode(probe.encode("utf-8")).decode("ascii")
             executed = workspace.execute_command(
-                "python -c " + repr(probe),
+                f"python -c \"import base64; exec(base64.b64decode('{encoded_probe}'))\"",
                 timeout=30,
             )
             assert executed.exit_code == 0, executed.stdout + executed.stderr
