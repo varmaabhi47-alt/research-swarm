@@ -58,7 +58,7 @@ AFTER INSERT ON swarm_approvals
 WHEN NEW.status='pending'
 BEGIN
   UPDATE swarm_missions SET status='waiting_approval',
-    lease_owner=NULL, lease_expires_at=NULL,
+    lease_owner=NULL, lease_token=NULL, lease_expires_at=NULL,
     version=version+1, updated_at=NEW.created_at
   WHERE mission_id=NEW.mission_id AND status IN ('queued','running');
 END;
