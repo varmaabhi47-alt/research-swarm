@@ -42,7 +42,7 @@ class WorkerSpec:
                 raise ValueError(f"Invalid {name}")
         if self.kind not in {"coding", "browser"}:
             raise ValueError("Worker kind must be coding or browser")
-        if not self.image or "@sha256:" not in self.image:
+        if not self.image or ("@sha256:" not in self.image and not self.image.startswith("sha256:")):
             raise ValueError("Worker images must be pinned by immutable sha256 digest")
         if not 0 < self.cpu_limit <= 4 or not 64 <= self.pids_limit <= 1024:
             raise ValueError("Worker resource limits are outside permitted bounds")
