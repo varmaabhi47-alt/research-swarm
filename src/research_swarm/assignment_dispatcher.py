@@ -118,6 +118,7 @@ class DockerAssignmentDispatcher:
             name=f"rs-code-{assignment_id[:12]}",
             driver="bridge",
             internal=True,
+            enable_ipv6=False,
             labels={
                 "research-swarm.managed": "true",
                 "research-swarm.assignment": assignment_id,
@@ -127,6 +128,14 @@ class DockerAssignmentDispatcher:
                 "research-swarm.kind": "openhands-network",
             },
         )
+        network.reload()
+        ipam = network.attrs.get("IPAM", {}).get("Config", [])
+        subnet = ipam[0].get("Subnet") if ipam else None
+        if not subnet or network.attrs.get("EnableIPv6") or not network.attrs.get("Internal"):
+            network.remove()
+            raise RuntimeError("OpenHands workspace requires an IPv4 internal-only network")
+        bridge_interface = "br-" + network.id[:12]
+        EgressGateway._install_host_firewall(bridge_interface, subnet)
         workspace_path = Path(tempfile.mkdtemp(
             prefix=f"rs-{assignment_id[:10]}-", dir=self.workspace_root
         ))
@@ -214,6 +223,7 @@ class DockerAssignmentDispatcher:
                     conversation.close()
                 except Exception:
                     pass
+            EgressGateway._remove_host_firewall(bridge_interface, subnet)
             network.remove()
             for child in workspace_path.iterdir():
                 if child.is_file() or child.is_symlink():
