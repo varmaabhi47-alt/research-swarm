@@ -160,7 +160,7 @@ def test_claim_race_uses_independent_database_connections(tmp_path):
     def query(sql, params=()):
         connection = getattr(local, "connection", None)
         if connection is None:
-            connection = sqlite3.connect(database_path, timeout=15, isolation_level=None)
+            connection = sqlite3.connect(database_path, timeout=15, isolation_level=None, check_same_thread=False)
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA busy_timeout=15000")
             local.connection = connection
