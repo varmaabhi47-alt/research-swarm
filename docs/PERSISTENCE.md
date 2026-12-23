@@ -14,7 +14,7 @@ Never put the API token in dashboard JavaScript, source files, logs, or chat. Th
 
 ## Schema and checkpointing
 
-Run `migrations/0001_runtime.sql` against the D1 database. The workflow can apply it idempotently before its smoke test. It creates mission, ordered event, approval, idempotency, LangGraph checkpoint and pending-write tables.
+Run `migrations/0001_runtime.sql` and `migrations/0002_mission_runtime.sql` against the D1 database. The live smoke workflow applies both and adds the approval-consumption column to existing databases when needed. Migration 0002 installs database triggers for monotonic event sequencing and approval lifecycle transitions.
 
 The custom `D1CheckpointSaver` implements LangGraph's `BaseCheckpointSaver` methods. Checkpoints and pending writes are serialized by LangGraph's serializer and stored as base64 text. `LANGGRAPH_STRICT_MSGPACK=true` is enabled in the live smoke workflow.
 
