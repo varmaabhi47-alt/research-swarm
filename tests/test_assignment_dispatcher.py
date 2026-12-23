@@ -170,7 +170,11 @@ def test_openhands_lifecycle_callbacks_are_persisted_with_active_d1_lease(
     assert result["summary"] == "Inspected the supplied code and found one issue."
     assert fake_network.attrs["Internal"] is True
     assert fake_network.attrs["EnableIPv6"] is False
-    activity = [event for event in store.events if event[1] == "worker_activity"]
+    activity = [
+        event for event in store.events
+        if event[1] == "worker_activity"
+        and event[2].get("kind") == "openhands_AgentEvent"
+    ]
     assert len(activity) == 1
     assert activity[0][0] == "mission-openhands"
     assert activity[0][2]["worker_id"] == "openhands-container-123"
