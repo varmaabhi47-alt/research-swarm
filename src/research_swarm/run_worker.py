@@ -44,6 +44,7 @@ def build_worker() -> MissionWorker:
         client = docker.from_env()
         client.ping()
         supervisor = DockerWorkerSupervisor(store=store, docker_client=client)
+        supervisor.reconcile_orphans()
         dispatcher = DockerAssignmentDispatcher(
             supervisor=supervisor,
             browser_image=required["RS_BROWSER_WORKER_IMAGE"],
