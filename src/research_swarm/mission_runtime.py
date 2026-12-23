@@ -96,7 +96,7 @@ class MissionStore:
             "AND (status='queued' OR (status='running' AND lease_expires_at<=?)) "
             f"AND ({valid_task})=1 RETURNING *",
             (worker_id, lease_token, timestamp + lease_seconds, timestamp,
-             timestamp, timestamp, timestamp, timestamp),
+             timestamp, timestamp),
         )
         return rows[0] if rows else None
 
