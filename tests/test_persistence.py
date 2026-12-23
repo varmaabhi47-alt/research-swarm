@@ -1,4 +1,5 @@
 import sqlite3
+import time
 
 import pytest
 
@@ -234,13 +235,14 @@ def test_checkpoint_writes_reject_stale_mission_lease(sqlite_backed_saver):
     saver = sqlite_backed_saver
     store = MissionStore(saver)
     store.create_mission("lease-thread", {"task": "test"})
-    first = store.claim_mission("lease-thread", "worker-a", lease_seconds=10, now=100)
+    now = int(time.time())
+    first = store.claim_mission("lease-thread", "worker-a", lease_seconds=10, now=now)
     config = {"configurable": {"thread_id": "lease-thread"}}
     with saver.lease_context("lease-thread", "worker-a", first["lease_token"]):
         saved = saver.put(config, _checkpoint("0001", "owned"), {}, {})
         saver.put_writes(saved, [("answer", "first")], "task-a")
 
-    second = store.claim_mission("lease-thread", "worker-b", lease_seconds=10, now=111)
+    second = store.claim_mission("lease-thread", "worker-b", lease_seconds=10, now=now + 11)
     assert second["lease_token"] != first["lease_token"]
     with saver.lease_context("lease-thread", "worker-a", first["lease_token"]):
         with pytest.raises(RuntimeError, match="lease is no longer current"):
