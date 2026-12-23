@@ -142,7 +142,8 @@ def create_nvidia_mission_graph(
             "Create a concise research plan for this mission. Assign only the listed "
             "specialists. Give each a distinct, verifiable objective. Select the execution "
             "runtime for every assignment. Browser assignments must include start_url "
-            "and allowed_domains. Do not invent results or claim work has already been done.\n"
+            "and exact allowed_domains hostnames (no wildcards). Do not invent "
+            "results or claim work has already been done.\n"
             f"Available specialists: {', '.join(names)}\nMission: {task}"
         )
         if not isinstance(response, dict) or not isinstance(response.get("assignments"), list):
