@@ -4,9 +4,9 @@ from __future__ import annotations
 import base64
 import os
 
-import docker as docker_sdk
-
 import pytest
+
+import docker as docker_sdk
 
 from research_swarm.assignment_dispatcher import _openhands_workspace
 from research_swarm.egress_gateway import EgressGateway
