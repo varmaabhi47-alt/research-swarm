@@ -186,12 +186,6 @@ class MissionStore:
                 (idempotency_key, mission_id, operation, timestamp, timestamp,
                  mission_id, approval_key, action_json),
             )
-            if rows:
-                self.db._query(
-                    "UPDATE swarm_approvals SET consumed_at=? WHERE mission_id=? "
-                    "AND approval_key=? AND status='approved' AND consumed_at IS NULL",
-                    (timestamp, mission_id, approval_key),
-                )
         if rows:
             return {"claimed": True, "status": "started", "record": rows[0]}
         existing = self.db._query(
