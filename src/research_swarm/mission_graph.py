@@ -111,7 +111,7 @@ class MissionGraph:
         for index, assignment in enumerate(state["plan"]):
             specialist_name = assignment["specialist"]
             try:
-                assignment_id = f"{state['mission_id'][:80]}-{index:02d}"
+                assignment_id = hashlib.sha256(f"{state['mission_id']}:{index}".encode()).hexdigest()[:32]
                 if self._assignment_dispatcher is not None:
                     result = self._assignment_dispatcher(
                         state["mission_id"],
