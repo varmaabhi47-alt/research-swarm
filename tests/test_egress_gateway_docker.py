@@ -79,6 +79,7 @@ except OSError:
     pass
 disallowed_blocked = denied(proxied, "https://example.org/")
 private_ip_blocked = denied(proxied, "https://127.0.0.1/")
+plain_http_blocked = denied(proxied, "http://example.com/")
 try:
     with proxied.open("https://example.com/", timeout=12) as response:
         allowed_status = response.status
@@ -90,10 +91,11 @@ result = {
     "host_network_blocked": host_blocked,
     "disallowed_domain_blocked": disallowed_blocked,
     "private_ip_blocked": private_ip_blocked,
+    "plain_http_blocked": plain_http_blocked,
     "allowed_domain_status": allowed_status,
 }
 print("EGRESS_PROBE:" + json.dumps(result), flush=True)
-if not all((direct_blocked, host_blocked, disallowed_blocked, private_ip_blocked, allowed_status == 200)):
+if not all((direct_blocked, host_blocked, disallowed_blocked, private_ip_blocked, plain_http_blocked, allowed_status == 200)):
     raise SystemExit(2)
 '''
     host_ip = gateway.network.attrs["IPAM"]["Config"][0]["Gateway"]
@@ -135,6 +137,7 @@ if not all((direct_blocked, host_blocked, disallowed_blocked, private_ip_blocked
         assert '"host_network_blocked": true' in result["logs"]
         assert '"disallowed_domain_blocked": true' in result["logs"]
         assert '"private_ip_blocked": true' in result["logs"]
+        assert '"plain_http_blocked": true' in result["logs"]
         assert '"allowed_domain_status": 200' in result["logs"]
     finally:
         host_server.shutdown()
