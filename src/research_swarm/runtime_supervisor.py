@@ -39,6 +39,7 @@ class WorkerSpec:
     pids_limit: int = 256
     runtime_seconds: int = 900
     command: tuple[str, ...] | None = None
+    entrypoint: tuple[str, ...] | None = None
 
     def validate(self) -> None:
         for value, name in ((self.mission_id, "mission_id"),
@@ -53,6 +54,10 @@ class WorkerSpec:
             raise ValueError("Worker resource limits are outside permitted bounds")
         if not 1 <= self.runtime_seconds <= 3600:
             raise ValueError("Worker runtime must be between 1 and 3600 seconds")
+        if self.entrypoint is not None and (
+            not self.entrypoint or any(not isinstance(part, str) or not part for part in self.entrypoint)
+        ):
+            raise ValueError("Worker entrypoint must be a non-empty tuple of non-empty strings")
         if self.command is not None and (
             not self.command or any(not isinstance(part, str) or not part for part in self.command)
         ):
@@ -153,6 +158,8 @@ class DockerWorkerSupervisor:
                     "bind": "/workspace", "mode": "rw"
                 }
             }
+        if spec.entrypoint is not None:
+            kwargs["entrypoint"] = list(spec.entrypoint)
         if spec.command is not None:
             kwargs["command"] = list(spec.command)
         client = self._docker()
