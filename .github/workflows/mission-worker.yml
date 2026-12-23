@@ -87,4 +87,21 @@ jobs:
         env:
           MAX_MISSIONS: ${{ inputs.max_missions || '1' }}
         run: |
-          sudo -E -u rs-coordinator env HOME=/tmp "$(command -v python)" -m research_swarm.launch_worker --max-missions "$MAX_MISSIONS"
+          sudo -u rs-coordinator env \
+            HOME=/tmp \
+            PATH="$PATH" \
+            NVIDIA_API_KEY="$NVIDIA_API_KEY" \
+            CLOUDFLARE_API_TOKEN="$CLOUDFLARE_API_TOKEN" \
+            CLOUDFLARE_ACCOUNT_ID="$CLOUDFLARE_ACCOUNT_ID" \
+            D1_DATABASE_ID="$D1_DATABASE_ID" \
+            OPENHANDS_API_KEY="$OPENHANDS_API_KEY" \
+            OPENHANDS_MODEL="$OPENHANDS_MODEL" \
+            OPENHANDS_BASE_URL="$OPENHANDS_BASE_URL" \
+            NVIDIA_BASE_URL="$NVIDIA_BASE_URL" \
+            RS_WORKER_MODE="$RS_WORKER_MODE" \
+            RS_WORKSPACE_ROOT="$RS_WORKSPACE_ROOT" \
+            RS_SQUID_IMAGE="$RS_SQUID_IMAGE" \
+            OPENHANDS_AGENT_SERVER_IMAGE="$OPENHANDS_AGENT_SERVER_IMAGE" \
+            RS_BROWSER_WORKER_IMAGE="$RS_BROWSER_WORKER_IMAGE" \
+            PYTHONUNBUFFERED="$PYTHONUNBUFFERED" \
+            "$(command -v python)" -m research_swarm.launch_worker --max-missions "$MAX_MISSIONS"
