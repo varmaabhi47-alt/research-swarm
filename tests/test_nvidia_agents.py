@@ -172,7 +172,7 @@ def test_structured_json_runnable_rejects_malformed_or_out_of_schema_json():
         nvidia_agents._StructuredJsonRunnable(Bound("not-json"), schema).invoke("test")
     with pytest.raises(ValueError, match="missing required"):
         nvidia_agents._StructuredJsonRunnable(Bound('{"other":"x"}'), schema).invoke("test")
-    with pytest.raises(ValueError, match="outside the schema"):
+    with pytest.raises(ValueError, match="bounded repair attempt"):
         nvidia_agents._StructuredJsonRunnable(Bound('{"answer":"ok","extra":1}'), schema).invoke("test")
 
 
