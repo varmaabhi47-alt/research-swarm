@@ -108,6 +108,7 @@ def create_nvidia_mission_graph(
     max_assignments: int = 8,
     max_task_chars: int = 12_000,
     use_deep_agents: bool = False,
+    assignment_dispatcher: Callable[[str, str, str, str, str], dict[str, Any]] | None = None,
 ) -> MissionGraph:
     """Create a mission graph; optionally execute specialists through Deep Agents.
 
@@ -206,4 +207,5 @@ def create_nvidia_mission_graph(
         checkpointer=checkpointer,
         max_assignments=max_assignments,
         max_task_chars=max_task_chars,
+        assignment_dispatcher=assignment_dispatcher,
     )

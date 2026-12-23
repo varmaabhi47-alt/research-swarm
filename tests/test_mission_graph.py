@@ -76,3 +76,49 @@ def test_mission_graph_rejects_empty_task():
         assert "empty" in str(exc)
     else:
         raise AssertionError("Empty mission task must be rejected.")
+
+
+def test_docker_dispatcher_runs_one_worker_per_assignment():
+    calls = []
+
+    def dispatch(mission_id, assignment_id, specialist, runtime, objective):
+        calls.append((mission_id, assignment_id, specialist, runtime, objective))
+        return {"worker": assignment_id, "runtime": runtime}
+
+    graph = MissionGraph(
+        planner=lambda task: [
+            {"specialist": "research", "runtime": "openhands", "objective": "inspect source"},
+            {"specialist": "critic", "runtime": "browser_use", "objective": "verify claims"},
+        ],
+        specialists={
+            "research": lambda objective: {"local": True},
+            "critic": lambda objective: {"local": True},
+        },
+        synthesizer=lambda task, outputs: {"workers": len(outputs)},
+        checkpointer=MemorySaver(),
+        assignment_dispatcher=dispatch,
+    )
+
+    result = graph.invoke("mission-dispatch", "Verify a claim")
+    assert result["status"] == "completed"
+    assert len(calls) == 2
+    assert calls[0][1] == "mission-dispatch-00"
+    assert calls[0][3] == "openhands"
+    assert calls[1][1] == "mission-dispatch-01"
+    assert calls[1][3] == "browser_use"
+
+
+def test_docker_dispatcher_rejects_missing_runtime_without_local_fallback():
+    graph = MissionGraph(
+        planner=lambda task: [{"specialist": "research", "objective": "inspect source"}],
+        specialists={"research": lambda objective: {"local": True}},
+        synthesizer=lambda task, outputs: {"ok": True},
+        checkpointer=MemorySaver(),
+        assignment_dispatcher=lambda *args: {"worker": True},
+    )
+    try:
+        graph.invoke("mission-dispatch-no-fallback", "Verify")
+    except ValueError as exc:
+        assert "explicitly select" in str(exc)
+    else:
+        raise AssertionError("Docker mode must not silently fall back to local adapters.")
