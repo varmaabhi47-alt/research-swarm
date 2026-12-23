@@ -34,6 +34,7 @@ coding-runtime = [
 ]
 browser-runtime = [
   "browser-use==1.0.6",
+  "playwright==1.65.2",
 ]
 runtime-supervisor = [
   "docker>=7.1,<8",
