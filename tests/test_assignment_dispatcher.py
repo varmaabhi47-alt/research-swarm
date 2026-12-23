@@ -1,0 +1,145 @@
+"""Unit-test OpenHands callback lifecycle persistence into the mission event store."""
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+pytest.importorskip("openhands.sdk")
+pytest.importorskip("openhands.workspace")
+
+from research_swarm.assignment_dispatcher import DockerAssignmentDispatcher
+from research_swarm.egress_gateway import EgressGateway
+from research_swarm.runtime_supervisor import DockerWorkerSupervisor
+
+
+class Store:
+    def __init__(self):
+        self.events = []
+
+    def append_event(self, mission_id, event_type, payload, **lease):
+        self.events.append((mission_id, event_type, payload, lease))
+        return {"mission_id": mission_id}
+
+
+class Network:
+    id = "a" * 64
+    name = "rs-code-test"
+    attrs = {
+        "Internal": True,
+        "EnableIPv6": False,
+        "IPAM": {"Config": [{"Subnet": "172.29.0.0/24"}]},
+    }
+
+    def reload(self):
+        return None
+
+    def remove(self):
+        self.removed = True
+
+
+class Networks:
+    def __init__(self):
+        self.created = []
+
+    def create(self, **kwargs):
+        self.created.append(kwargs)
+        return Network()
+
+
+class DockerClient:
+    def __init__(self):
+        self.networks = Networks()
+
+
+class AgentEvent:
+    source = "agent"
+    message = json.dumps({
+        "summary": "Inspected the supplied code and found one issue.",
+        "findings": ["The callback path executed."],
+        "evidence": [],
+        "uncertainties": [],
+    })
+
+
+class FakeWorkspace:
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        self._container_id = "openhands-container-123"
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return None
+
+
+class FakeConversation:
+    def __init__(self, *, callbacks, **kwargs):
+        self.callbacks = callbacks
+        self.state = SimpleNamespace(
+            execution_status=SimpleNamespace(value="finished"),
+            events=[AgentEvent()],
+        )
+        self.closed = False
+
+    def send_message(self, message):
+        self.message = message
+
+    def run(self):
+        for callback in self.callbacks:
+            callback(AgentEvent())
+
+    def close(self):
+        self.closed = True
+
+
+def test_openhands_lifecycle_callbacks_are_persisted_with_active_d1_lease(
+    monkeypatch, tmp_path
+):
+    import openhands.sdk
+    import openhands.workspace
+    import research_swarm.coding_runtime
+
+    monkeypatch.setattr(openhands.sdk, "Conversation", FakeConversation)
+    monkeypatch.setattr(openhands.workspace, "DockerWorkspace", FakeWorkspace)
+    monkeypatch.setattr(research_swarm.coding_runtime, "create_coding_agent", lambda: object())
+    monkeypatch.setattr(EgressGateway, "_install_host_firewall", lambda *args: None)
+    monkeypatch.setattr(EgressGateway, "_remove_host_firewall", lambda *args: None)
+
+    store = Store()
+    client = DockerClient()
+    supervisor = DockerWorkerSupervisor(store=store, docker_client=client)
+    dispatcher = DockerAssignmentDispatcher(
+        supervisor=supervisor,
+        browser_image="sha256:" + "1" * 64,
+        squid_image="sha256:" + "2" * 64,
+        openhands_server_image="sha256:" + "3" * 64,
+        workspace_root=str(tmp_path),
+    )
+    dispatcher.bind_lease("mission-openhands", "worker-17", "lease-secret")
+    try:
+        result = dispatcher(
+            "mission-openhands",
+            "assignment-01",
+            "research",
+            "openhands",
+            "Inspect this repository",
+            {"runtime": "openhands"},
+        )
+    finally:
+        dispatcher.unbind_lease()
+
+    assert result["summary"] == "Inspected the supplied code and found one issue."
+    assert client.networks.created[0]["internal"] is True
+    assert client.networks.created[0]["enable_ipv6"] is False
+    activity = [event for event in store.events if event[1] == "worker_activity"]
+    assert len(activity) == 1
+    assert activity[0][0] == "mission-openhands"
+    assert activity[0][2]["worker_id"] == "openhands-container-123"
+    assert activity[0][3]["worker_id"] == "worker-17"
+    kinds = [event[2].get("kind") for event in store.events]
+    assert "openhands_container_started" in kinds
+    assert "openhands_completed" in kinds
+    assert "openhands_cleaned" in kinds
