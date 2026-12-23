@@ -7,6 +7,9 @@ as server-side environment variables. No database password is involved.
 from __future__ import annotations
 
 import asyncio
+import contextvars
+import time
+from contextlib import contextmanager
 import base64
 import json
 import os
@@ -59,6 +62,35 @@ class D1CheckpointSaver(BaseCheckpointSaver):
         self.endpoint = (
             "https://api.cloudflare.com/client/v4/accounts/"
             f"{self.account_id}/d1/database/{self.database_id}/query"
+        )
+
+        self._lease_context = contextvars.ContextVar(
+            f"d1_lease_{id(self)}", default=None
+        )
+
+    @contextmanager
+    def lease_context(self, mission_id: str, worker_id: str, lease_token: str):
+        """Require all checkpoint writes to match the current live mission lease."""
+        if not mission_id or not worker_id or not lease_token:
+            raise ValueError("mission_id, worker_id and lease_token are required")
+        token = self._lease_context.set((mission_id, worker_id, lease_token))
+        try:
+            yield
+        finally:
+            self._lease_context.reset(token)
+
+    def _lease_guard(self, thread_id: str):
+        lease = self._lease_context.get()
+        if lease is None:
+            return None
+        mission_id, worker_id, lease_token = lease
+        if mission_id != thread_id:
+            raise RuntimeError("Checkpoint thread does not match active mission lease.")
+        return (
+            "EXISTS (SELECT 1 FROM swarm_missions WHERE mission_id=? "
+            "AND status='running' AND lease_owner=? AND lease_token=? "
+            "AND lease_expires_at>?)",
+            (mission_id, worker_id, lease_token, int(time.time())),
         )
 
     def _request(self, body: dict[str, Any]) -> list[dict[str, Any]]:
@@ -230,23 +262,34 @@ class D1CheckpointSaver(BaseCheckpointSaver):
         checkpoint_ns = configurable.get("checkpoint_ns", "")
         kind, blob = self._blob(self.serde.dumps_typed(checkpoint))
         checkpoint_id = checkpoint["id"]
-        self._query(
-            "INSERT INTO swarm_checkpoints "
-            "(thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id, type, checkpoint, metadata) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?) "
-            "ON CONFLICT(thread_id, checkpoint_ns, checkpoint_id) DO UPDATE SET "
-            "parent_checkpoint_id=excluded.parent_checkpoint_id, type=excluded.type, "
-            "checkpoint=excluded.checkpoint, metadata=excluded.metadata",
-            (
-                thread_id,
-                checkpoint_ns,
-                checkpoint_id,
-                configurable.get("checkpoint_id"),
-                kind,
-                blob,
-                json.dumps(metadata, separators=(",", ":")),
-            ),
+        values = (
+            thread_id, checkpoint_ns, checkpoint_id, configurable.get("checkpoint_id"),
+            kind, blob, json.dumps(metadata, separators=(",", ":")),
         )
+        guard = self._lease_guard(thread_id)
+        if guard is None:
+            self._query(
+                "INSERT INTO swarm_checkpoints "
+                "(thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id, type, checkpoint, metadata) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(thread_id, checkpoint_ns, checkpoint_id) DO UPDATE SET "
+                "parent_checkpoint_id=excluded.parent_checkpoint_id, type=excluded.type, "
+                "checkpoint=excluded.checkpoint, metadata=excluded.metadata",
+                values,
+            )
+        else:
+            predicate, lease_params = guard
+            sql = (
+                "INSERT INTO swarm_checkpoints "
+                "(thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id, type, checkpoint, metadata) "
+                "SELECT ?, ?, ?, ?, ?, ?, ? WHERE " + predicate +
+                " ON CONFLICT(thread_id, checkpoint_ns, checkpoint_id) DO UPDATE SET "
+                "parent_checkpoint_id=excluded.parent_checkpoint_id, type=excluded.type, "
+                "checkpoint=excluded.checkpoint, metadata=excluded.metadata WHERE " + predicate +
+                " RETURNING checkpoint_id"
+            )
+            if not self._query(sql, (*values, *lease_params, *lease_params)):
+                raise RuntimeError("Checkpoint rejected: mission lease is no longer current.")
         return {
             "configurable": {
                 "thread_id": thread_id,
@@ -263,32 +306,45 @@ class D1CheckpointSaver(BaseCheckpointSaver):
         task_path: str = "",
     ) -> None:
         configurable = config["configurable"]
+        configurable = config["configurable"]
+        if not writes:
+            return
+        thread_id = configurable["thread_id"]
+        guard = self._lease_guard(thread_id)
         statements = []
+        expected = 0
         for index, (channel, value) in enumerate(writes):
             kind, blob = self._blob(self.serde.dumps_typed(value))
-            statements.append(
-                (
-                    (
-                        "INSERT INTO swarm_checkpoint_writes "
-                        "(thread_id, checkpoint_ns, checkpoint_id, task_id, task_path, idx, channel, type, value) "
-                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
-                        "ON CONFLICT(thread_id, checkpoint_ns, checkpoint_id, task_id, idx) DO UPDATE SET "
-                        "channel=excluded.channel, type=excluded.type, value=excluded.value"
-                    ),
-                    (
-                        configurable["thread_id"],
-                        configurable.get("checkpoint_ns", ""),
-                        configurable["checkpoint_id"],
-                        task_id,
-                        task_path,
-                        WRITES_IDX_MAP.get(channel, index),
-                        channel,
-                        kind,
-                        blob,
-                    ),
-                )
+            row = (
+                thread_id, configurable.get("checkpoint_ns", ""),
+                configurable["checkpoint_id"], task_id, task_path,
+                WRITES_IDX_MAP.get(channel, index), channel, kind, blob,
             )
-        self._query_batch(statements)
+            if guard is None:
+                sql = (
+                    "INSERT INTO swarm_checkpoint_writes "
+                    "(thread_id, checkpoint_ns, checkpoint_id, task_id, task_path, idx, channel, type, value) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(thread_id, checkpoint_ns, checkpoint_id, task_id, idx) DO UPDATE SET "
+                    "channel=excluded.channel, type=excluded.type, value=excluded.value"
+                )
+                params = row
+            else:
+                predicate, lease_params = guard
+                sql = (
+                    "INSERT INTO swarm_checkpoint_writes "
+                    "(thread_id, checkpoint_ns, checkpoint_id, task_id, task_path, idx, channel, type, value) "
+                    "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE " + predicate +
+                    " ON CONFLICT(thread_id, checkpoint_ns, checkpoint_id, task_id, idx) DO UPDATE SET "
+                    "channel=excluded.channel, type=excluded.type, value=excluded.value WHERE " + predicate +
+                    " RETURNING idx"
+                )
+                params = (*row, *lease_params, *lease_params)
+            statements.append((sql, params))
+            expected += 1
+        results = self._query_batch(statements)
+        if guard is not None and sum(len(rows) for rows in results) != expected:
+            raise RuntimeError("Checkpoint writes rejected: mission lease is no longer current.")
 
     def delete_thread(self, thread_id: str) -> None:
         self._query_batch(
