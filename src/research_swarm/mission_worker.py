@@ -88,18 +88,15 @@ class MissionWorker:
             return self.store.finish_mission(
                 mission_id, self.worker_id, lease_token, result
             )
-        except Exception as exc:  # noqa: BLE001 - persist failure only while lease remains valid
+        except Exception as exc:
             if lost_lease.is_set():
                 raise MissionConflict(
                     "Worker lost its lease; a newer worker may reclaim this mission."
                 ) from exc
-            try:
-                return self.store.fail_mission(
-                    mission_id, self.worker_id, lease_token,
-                    f"{type(exc).__name__}: {str(exc)[:1000]}",
-                )
-            except MissionConflict:
-                raise
+            return self.store.fail_mission(
+                mission_id, self.worker_id, lease_token,
+                f"{type(exc).__name__}: {str(exc)[:1000]}",
+            )
         finally:
             stop_heartbeat.set()
             thread.join(timeout=max(1.0, self.heartbeat_interval * 2))
