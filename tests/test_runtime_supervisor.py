@@ -41,12 +41,33 @@ class FakeContainers:
         return self.container
 
     def list(self, **kwargs):
+        if kwargs.get("filters", {}).get("label"):
+            gateway = FakeContainer()
+            gateway.id = "gateway-123"
+            return [gateway]
         return [self.container]
+
+
+class FakeNetwork:
+    name = "research-swarm-egress-filtered"
+    attrs = {"Internal": True, "Containers": {"container-123": {}, "gateway-123": {}}}
+
+    def reload(self):
+        return None
+
+
+class FakeNetworks:
+    def get(self, name):
+        return FakeNetwork()
+
+    def list(self, **kwargs):
+        return []
 
 
 class FakeDocker:
     def __init__(self):
         self.containers = FakeContainers()
+        self.networks = FakeNetworks()
 
 
 def coding_spec(tmp_path):
@@ -90,7 +111,7 @@ def test_browser_worker_requires_separate_egress_network_and_no_workspace():
         egress_network="research-swarm-egress-filtered",
     )
 
-    supervisor.provision(spec)
+    supervisor.provision(spec, env={"HTTP_PROXY": "http://egress-proxy:3128"})
 
     assert docker.containers.kwargs["network_mode"] == "research-swarm-egress-filtered"
     assert "volumes" not in docker.containers.kwargs
