@@ -41,7 +41,13 @@ def _event_text(event: Any) -> str:
     return type(event).__name__
 
 
-def _openhands_workspace(server_image: str, network: str, workspace_path: Path, proxy_url: str):
+def _openhands_workspace(
+    server_image: str,
+    network: str,
+    workspace_path: Path,
+    proxy_url: str,
+    docker_client: Any,
+):
     """Use upstream DockerWorkspace with a hardened container and explicit model proxy."""
     import importlib
 
@@ -49,6 +55,7 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
 
     docker_module = importlib.import_module("openhands.workspace.docker.workspace")
     original_run_docker = docker_module._run_docker
+    original_wait_for_health = docker_module.DockerWorkspace._wait_for_health
 
     proxy_values = {
         "HTTP_PROXY": proxy_url,
@@ -66,6 +73,15 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
     def secure_run_docker(command, process_env):
         command = list(command)
         if command[:2] == ["docker", "run"]:
+            # An internal-only bridge has no default gateway, so Docker's
+            # published-port mapping is accepted but not reachable. Connect
+            # from the coordinator directly to the container's private IP.
+            index = 0
+            while index < len(command):
+                if command[index] == "-p":
+                    del command[index:index + 2]
+                else:
+                    index += 1
             image_index = command.index(server_image)
             security_and_proxy_flags = [
                 "--cap-drop=ALL",
@@ -85,7 +101,24 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
             env.pop(key, None)
         return original_run_docker(command, env)
 
+    def wait_for_internal_container(self, *, timeout):
+        container = docker_client.containers.get(self._container_id)
+        container.reload()
+        network_config = (
+            container.attrs.get("NetworkSettings", {})
+            .get("Networks", {})
+            .get(network, {})
+        )
+        container_ip = network_config.get("IPAddress")
+        if not container_ip:
+            raise RuntimeError(
+                "OpenHands container has no IPv4 address on its internal egress network"
+            )
+        object.__setattr__(self, "host", f"http://{container_ip}:8000")
+        return original_wait_for_health(self, timeout=timeout)
+
     docker_module._run_docker = secure_run_docker
+    docker_module.DockerWorkspace._wait_for_health = wait_for_internal_container
     for key in proxy_keys:
         os.environ.pop(key, None)
 
@@ -108,6 +141,7 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
         )
     finally:
         docker_module._run_docker = original_run_docker
+        docker_module.DockerWorkspace._wait_for_health = original_wait_for_health
         for key, original in original_env.items():
             if original is None:
                 os.environ.pop(key, None)
@@ -241,7 +275,7 @@ class DockerAssignmentDispatcher:
             )
             workspace = _openhands_workspace(
                 self.openhands_server_image, network.name, workspace_path,
-                "http://egress-proxy:3128",
+                "http://egress-proxy:3128", client,
             )
             with workspace:
                 container_id = str(workspace._container_id or assignment_id)
