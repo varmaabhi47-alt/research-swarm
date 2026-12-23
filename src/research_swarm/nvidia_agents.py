@@ -273,12 +273,27 @@ class _StructuredJsonRunnable:
                     f"(chars={len(repair_content)}, preview={_safe_response_preview(repair_content)!r})."
                 ) from repair_error
 
+# Nemotron 3.5 Lightning counts reasoning tokens against max_tokens. Keep a
+# deliberate reasoning allowance while reserving a much larger completion
+# budget for the required JSON payload. These are request-level NVIDIA API
+# parameters, not LangChain output-parser settings.
+NVIDIA_STRUCTURED_MAX_TOKENS = 8192
+NVIDIA_STRUCTURED_REASONING_BUDGET = 2048
+
+
 def _structured_json_runnable(chat: Any, schema: dict[str, Any]) -> _StructuredJsonRunnable:
-    """Use top-level guided_json instead of the incompatible nvext wrapper."""
+    """Bind guided_json with explicit output and reasoning budgets."""
     bind = getattr(chat, "bind", None)
     if not callable(bind):
         raise TypeError("NVIDIA chat model must support bind() for guided_json output.")
-    return _StructuredJsonRunnable(bind(guided_json=schema), schema)
+    return _StructuredJsonRunnable(
+        bind(
+            guided_json=schema,
+            max_tokens=NVIDIA_STRUCTURED_MAX_TOKENS,
+            reasoning_budget=NVIDIA_STRUCTURED_REASONING_BUDGET,
+        ),
+        schema,
+    )
 
 def _deep_agent_report(agent: Any, prompt: str) -> dict[str, Any]:
     """Invoke a Deep Agent and fail closed unless its final message is valid JSON."""

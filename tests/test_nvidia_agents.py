@@ -56,7 +56,12 @@ def test_nvidia_graph_uses_role_specific_structured_schemas():
     result = graph.invoke("nvidia-1", "Review a scientific claim")
     assert result["status"] == "completed"
     assert len(model.bound_schemas) == 3
-    assert all(set(binding) == {"guided_json"} for binding in model.bound_schemas)
+    assert all(
+        set(binding) == {"guided_json", "max_tokens", "reasoning_budget"}
+        and binding["max_tokens"] == nvidia_agents.NVIDIA_STRUCTURED_MAX_TOKENS
+        and binding["reasoning_budget"] == nvidia_agents.NVIDIA_STRUCTURED_REASONING_BUDGET
+        for binding in model.bound_schemas
+    )
     assert model.bound_schemas[0]["guided_json"]["properties"]["assignments"]["items"]["properties"]["specialist"]["enum"] == [
         "research", "critic"
     ]
