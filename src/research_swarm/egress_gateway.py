@@ -113,6 +113,7 @@ via off
         lease_owner: str,
         lease_token: str,
         extra_hosts: dict[str, str] | None = None,
+        host_port: int | None = None,
     ) -> EgressSession:
         path: Path | None = None
         network = None
@@ -155,6 +156,7 @@ via off
                 command=["-N", "-f", "/etc/squid/squid.conf"],
                 detach=True,
                 network="bridge",
+                ports={"3128/tcp": ("127.0.0.1", host_port)} if host_port else None,
                 extra_hosts=extra_hosts or {},
                 read_only=True,
                 cap_drop=["ALL"],
@@ -192,7 +194,8 @@ via off
             if not network.attrs.get("Internal"):
                 raise RuntimeError("Docker did not create an internal-only worker network")
             return EgressSession(
-                network, gateway, path, "http://egress-proxy:3128",
+                network, gateway, path,
+                f"http://127.0.0.1:{host_port}" if host_port else "http://egress-proxy:3128",
                 bridge_interface, subnet,
             )
         except Exception:
