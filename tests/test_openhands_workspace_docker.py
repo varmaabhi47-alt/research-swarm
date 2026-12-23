@@ -6,19 +6,13 @@ import os
 
 import pytest
 
-try:
-    import docker
-except ImportError:
-    docker = None
-
 from research_swarm.assignment_dispatcher import _openhands_workspace
 from research_swarm.egress_gateway import EgressGateway
-
-pytestmark = pytest.mark.skipif(docker is None, reason="Docker SDK is optional")
 
 
 @pytest.mark.integration
 def test_openhands_workspace_has_model_only_egress_and_hardened_container(tmp_path):
+    docker = pytest.importorskip("docker")
     image = os.environ.get("RS_OPENHANDS_TEST_IMAGE")
     squid_image = os.environ.get("RS_SQUID_TEST_IMAGE")
     if not image or "@sha256:" not in image or not squid_image:
