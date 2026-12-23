@@ -35,6 +35,18 @@ def test_openhands_workspace_has_model_only_egress_and_hardened_container(tmp_pa
     from openhands.workspace.docker import workspace as docker_workspace_module
     original_run_docker = docker_workspace_module._run_docker
     original_wait_for_health = docker_workspace_module.DockerWorkspace._wait_for_health
+    original_probe_status = docker_workspace_module._probe_status
+
+    def log_probe_status(url, headers):
+        status = original_probe_status(url, headers)
+        print(
+            "OpenHands session-auth probe:",
+            url.rsplit("/", 1)[-1],
+            "with_key=" + str("X-Session-API-Key" in headers),
+            "status=" + str(status),
+            flush=True,
+        )
+        return status
 
     def keep_failed_container(command, process_env):
         command = [part for part in command if part != "--rm"]
@@ -58,6 +70,7 @@ def test_openhands_workspace_has_model_only_egress_and_hardened_container(tmp_pa
 
     docker_workspace_module._run_docker = keep_failed_container
     docker_workspace_module.DockerWorkspace._wait_for_health = wait_with_startup_logs
+    docker_workspace_module._probe_status = log_probe_status
     try:
         workspace = _openhands_workspace(
             image, session.network.name, workspace_path, "http://egress-proxy:3128"
@@ -116,6 +129,7 @@ if not (direct_blocked and allowed_status == 200 and disallowed_blocked and priv
     finally:
         docker_workspace_module._run_docker = original_run_docker
         docker_workspace_module.DockerWorkspace._wait_for_health = original_wait_for_health
+        docker_workspace_module._probe_status = original_probe_status
         if workspace is not None:
             workspace.cleanup()
         # Also remove a container whose DockerWorkspace constructor failed health checks.
