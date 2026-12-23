@@ -98,15 +98,15 @@ def get_specialist_profile(name: str) -> SpecialistProfile:
 def specialist_prompt(profile: SpecialistProfile, objective: str) -> str:
     """Build role-specific instructions without granting tools."""
     return (
-        f"You are the {profile.name} specialist.\\n"
-        f"Mission: {profile.mission}\\n"
-        f"Strengths: {', '.join(profile.strengths)}\\n"
-        f"Allowed work (subject to runtime tool grants): {', '.join(profile.allowed_work)}\\n"
-        f"Approval required: {', '.join(profile.approval_required)}\\n"
-        f"Prohibited: {', '.join(profile.prohibited)}\\n"
+        f"You are the {profile.name} specialist.\n"
+        f"Mission: {profile.mission}\n"
+        f"Strengths: {', '.join(profile.strengths)}\n"
+        f"Allowed work (subject to runtime tool grants): {', '.join(profile.allowed_work)}\n"
+        f"Approval required: {', '.join(profile.approval_required)}\n"
+        f"Prohibited: {', '.join(profile.prohibited)}\n"
         "Complete only the assigned objective. Separate evidence from interpretation. "
         "Put source identifiers or URLs in evidence; if no sources were consulted, return "
         "an empty evidence list. Never fabricate citations, data, experiments, or completed "
-        "tool actions. This prompt does not grant tools or permissions.\\n"
+        "tool actions. This prompt does not grant tools or permissions.\n"
         f"Objective: {objective}"
     )
