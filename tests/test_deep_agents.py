@@ -48,6 +48,7 @@ def test_deep_agent_factory_explains_missing_optional_dependency(monkeypatch):
 
 
 def test_installed_deepagents_builds_real_readonly_graph():
+    pytest.importorskip("deepagents")
     """Exercise the installed upstream package without model credentials or inference."""
     from langchain_core.language_models.chat_models import BaseChatModel
     from langchain_core.messages import AIMessage
@@ -84,6 +85,7 @@ def test_installed_deepagents_builds_real_readonly_graph():
 
 
 def test_installed_deepagents_readonly_factory_uses_real_package():
+    pytest.importorskip("deepagents")
     from langchain_core.language_models.chat_models import BaseChatModel
     from langchain_core.messages import AIMessage
     from langchain_core.outputs import ChatGeneration, ChatResult
