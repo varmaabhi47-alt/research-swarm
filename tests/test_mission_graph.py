@@ -81,14 +81,15 @@ def test_mission_graph_rejects_empty_task():
 def test_docker_dispatcher_runs_one_worker_per_assignment():
     calls = []
 
-    def dispatch(mission_id, assignment_id, specialist, runtime, objective):
-        calls.append((mission_id, assignment_id, specialist, runtime, objective))
+    def dispatch(mission_id, assignment_id, specialist, runtime, objective, assignment):
+        calls.append((mission_id, assignment_id, specialist, runtime, objective, assignment))
         return {"worker": assignment_id, "runtime": runtime}
 
     graph = MissionGraph(
         planner=lambda task: [
             {"specialist": "research", "runtime": "openhands", "objective": "inspect source"},
-            {"specialist": "critic", "runtime": "browser_use", "objective": "verify claims"},
+            {"specialist": "critic", "runtime": "browser_use", "objective": "verify claims",
+             "start_url": "https://example.com", "allowed_domains": ["example.com"]},
         ],
         specialists={
             "research": lambda objective: {"local": True},
@@ -106,6 +107,7 @@ def test_docker_dispatcher_runs_one_worker_per_assignment():
     assert calls[0][3] == "openhands"
     assert calls[1][1] == "mission-dispatch-01"
     assert calls[1][3] == "browser_use"
+    assert calls[1][5]["allowed_domains"] == ["example.com"]
 
 
 def test_docker_dispatcher_rejects_missing_runtime_without_local_fallback():

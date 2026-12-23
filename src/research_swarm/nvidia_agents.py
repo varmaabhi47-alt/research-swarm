@@ -34,8 +34,10 @@ def _assignment_schema(
                         "specialist": {"type": "string", "enum": specialist_names},
                         "objective": {"type": "string"},
                         "runtime": {"type": "string", "enum": runtimes or ["local"]},
+                        "start_url": {"type": "string"},
+                        "allowed_domains": {"type": "array", "items": {"type": "string"}},
                     },
-                    "required": ["specialist", "objective", "runtime"],
+                    "required": ["specialist", "objective"] + (["runtime"] if runtimes and "local" not in runtimes else []),
                     "additionalProperties": False,
                 },
             }
@@ -111,7 +113,7 @@ def create_nvidia_mission_graph(
     max_assignments: int = 8,
     max_task_chars: int = 12_000,
     use_deep_agents: bool = False,
-    assignment_dispatcher: Callable[[str, str, str, str, str], dict[str, Any]] | None = None,
+    assignment_dispatcher: Callable[[str, str, str, str, str, dict[str, Any]], dict[str, Any]] | None = None,
 ) -> MissionGraph:
     """Create a mission graph; optionally execute specialists through Deep Agents.
 

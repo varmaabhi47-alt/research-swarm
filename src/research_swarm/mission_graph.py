@@ -25,7 +25,7 @@ class MissionState(TypedDict, total=False):
 
 Planner = Callable[[str], list[dict[str, str]]]
 Specialist = Callable[[str], dict[str, Any]]
-AssignmentDispatcher = Callable[[str, str, str, str, str], dict[str, Any]]
+AssignmentDispatcher = Callable[[str, str, str, str, str, dict[str, Any]], dict[str, Any]]
 Synthesizer = Callable[[str, list[dict[str, Any]]], dict[str, Any]]
 
 
@@ -99,11 +99,19 @@ class MissionGraph:
                     )
             elif runtime is not None and runtime not in {"local", "openhands", "browser_use"}:
                 raise ValueError("Unsupported assignment runtime.")
-            validated.append({
+            validated_item = {
                 "specialist": specialist,
                 "objective": objective.strip(),
                 "runtime": runtime or "local",
-            })
+            }
+            if runtime == "browser_use":
+                start_url = item.get("start_url")
+                domains = item.get("allowed_domains")
+                if not isinstance(start_url, str) or not isinstance(domains, list) or not domains:
+                    raise ValueError("Browser assignments require start_url and allowed_domains")
+                validated_item["start_url"] = start_url
+                validated_item["allowed_domains"] = domains
+            validated.append(validated_item)
 
         return {"plan": validated, "outputs": [], "status": "planned"}
 
@@ -120,6 +128,7 @@ class MissionGraph:
                         specialist_name,
                         assignment["runtime"],
                         assignment["objective"],
+                        assignment,
                     )
                 else:
                     result = self._specialists[specialist_name](assignment["objective"])
