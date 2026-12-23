@@ -17,7 +17,9 @@ dispatches bounded work to two separate, disposable Python 3.12+ workers:
 The workers are separate processes/containers and are never given access to the
 coordinator's Docker socket. The runtime adapter functions in this repository
 construct agents only; a trusted worker supervisor must provision and destroy
-the actual isolated containers.
+the actual isolated containers. The adapters are not yet wired into mission
+dispatch, and CI validates packaging and policy rather than live end-to-end
+worker execution.
 
 ## Open-source components
 
