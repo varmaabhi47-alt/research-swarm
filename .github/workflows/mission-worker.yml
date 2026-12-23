@@ -59,7 +59,6 @@ jobs:
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
           test -n "$D1_DATABASE_ID"
-          test -n "$OPENHANDS_MODEL"
           docker pull ubuntu/squid:latest
           SQUID_IMAGE="$(docker image inspect ubuntu/squid:latest --format '{{index .RepoDigests 0}}')"
           test -n "$SQUID_IMAGE"
