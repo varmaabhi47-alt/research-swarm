@@ -6,6 +6,7 @@ workers require a separately provisioned egress-filtered Docker network.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
@@ -70,10 +71,16 @@ class DockerWorkerSupervisor:
         store: MissionStore,
         docker_client: Any | None = None,
         event_sink: Callable[[str, dict[str, Any]], None] | None = None,
+        lease_owner: str | None = None,
+        lease_token: str | None = None,
     ) -> None:
+        if (lease_owner is None) != (lease_token is None):
+            raise ValueError("lease_owner and lease_token must be supplied together")
         self.store = store
         self._client = docker_client
         self.event_sink = event_sink
+        self.lease_owner = lease_owner
+        self.lease_token = lease_token
 
     def _docker(self) -> Any:
         if self._client is None:
@@ -87,7 +94,10 @@ class DockerWorkerSupervisor:
 
     def _emit(self, mission_id: str, event_type: str, payload: dict[str, Any]) -> None:
         safe_payload = json.loads(json.dumps(payload, default=str)) 
-        self.store.append_event(mission_id, event_type, safe_payload)
+        self.store.append_event(
+            mission_id, event_type, safe_payload,
+            worker_id=self.lease_owner, lease_token=self.lease_token,
+        )
         if self.event_sink:
             self.event_sink(mission_id, {"type": event_type, **safe_payload})
 
@@ -103,6 +113,11 @@ class DockerWorkerSupervisor:
             "research-swarm.assignment": spec.assignment_id,
             "research-swarm.kind": spec.kind,
         }
+        if self.lease_owner and self.lease_token:
+            labels["research-swarm.lease-owner"] = self.lease_owner
+            labels["research-swarm.lease-token-sha256"] = hashlib.sha256(
+                self.lease_token.encode()
+            ).hexdigest()
         kwargs: dict[str, Any] = {
             "image": spec.image,
             "detach": True,
@@ -211,6 +226,47 @@ class DockerWorkerSupervisor:
                 # Container removal below is still attempted if graceful stop fails.
                 pass
             container.remove(force=True, v=True)
+
+
+    def reconcile_orphans(self, *, now: int | None = None) -> list[str]:
+        """Remove managed containers whose D1 mission lease is no longer live.
+
+        A container is retained only when its mission is running, its lease is
+        unexpired, and its owner/token fingerprint matches the current D1 row.
+        Containers without verifiable lease labels are treated as stale.
+        """
+        timestamp = int(time.time()) if now is None else int(now)
+        removed: list[str] = []
+        containers = self._docker().containers.list(
+            all=True, filters={"label": "research-swarm.managed=true"}
+        )
+        for container in containers:
+            labels = container.labels or {}
+            mission_id = labels.get("research-swarm.mission")
+            if not mission_id:
+                continue
+            mission = self.store.get_mission(mission_id)
+            expected_hash = (
+                hashlib.sha256(str(mission.get("lease_token", "")).encode()).hexdigest()
+                if mission else ""
+            )
+            live = bool(
+                mission
+                and mission.get("status") == "running"
+                and int(mission.get("lease_expires_at") or 0) > timestamp
+                and mission.get("lease_owner") == labels.get("research-swarm.lease-owner")
+                and expected_hash == labels.get("research-swarm.lease-token-sha256")
+            )
+            if live:
+                continue
+            try:
+                container.stop(timeout=2)
+            except (TimeoutError, RuntimeError):
+                # Force removal below handles an unresponsive worker.
+                pass
+            container.remove(force=True, v=True)
+            removed.append(container.id)
+        return removed
 
     def cancel(self, container: Any, *, mission_id: str, assignment_id: str) -> None:
         """Terminate a worker and remove its container and anonymous volumes."""
