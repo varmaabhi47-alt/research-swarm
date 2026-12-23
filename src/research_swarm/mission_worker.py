@@ -2,15 +2,15 @@
 
 The worker renews its D1 lease while synchronous model/tool calls are running.
 A lost lease fences mission completion/failure; a reclaimed mission resumes from
-its LangGraph thread checkpoint. Checkpoint writes themselves are not yet
-lease-fenced, so deployments must treat a concurrently reclaimed thread as
-unsafe until a lease-aware checkpoint saver is added.
+its LangGraph thread checkpoint. When the graph exposes a lease-aware checkpointer,
+checkpoint and pending-write persistence are fenced by the active lease token.
 """
 from __future__ import annotations
 
 import json
 import threading
 from collections.abc import Callable
+from contextlib import nullcontext
 from typing import Any
 
 from research_swarm.mission_runtime import MissionConflict, MissionStore
@@ -77,7 +77,14 @@ class MissionWorker:
             task = payload.get("task") if isinstance(payload, dict) else None
             if not isinstance(task, str) or not task.strip():
                 raise ValueError("Mission input_json must contain a non-empty 'task'.")
-            result = self.graph.invoke(mission_id, task)
+            checkpointer = getattr(self.graph, "checkpointer", None)
+            lease_context = (
+                checkpointer.lease_context(mission_id, self.worker_id, lease_token)
+                if checkpointer is not None and hasattr(checkpointer, "lease_context")
+                else nullcontext()
+            )
+            with lease_context:
+                result = self.graph.invoke(mission_id, task)
             if lost_lease.is_set():
                 raise MissionConflict("Lease was lost during graph execution; result not committed.")
             if result.get("status") != "completed":
