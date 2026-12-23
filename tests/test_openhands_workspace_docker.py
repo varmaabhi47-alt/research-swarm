@@ -11,10 +11,8 @@ try:
 except ImportError:
     docker = None
 
-
 from research_swarm.assignment_dispatcher import _openhands_workspace
 from research_swarm.egress_gateway import EgressGateway
-
 
 pytestmark = pytest.mark.skipif(docker is None, reason="Docker SDK is optional")
 
