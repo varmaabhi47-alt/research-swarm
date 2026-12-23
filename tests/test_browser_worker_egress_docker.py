@@ -5,13 +5,13 @@ import os
 
 import pytest
 
+from research_swarm.egress_gateway import EgressGateway
+from research_swarm.runtime_supervisor import DockerWorkerSupervisor, WorkerSpec
+
 try:
     import docker
 except ImportError:
     docker = None
-
-from research_swarm.egress_gateway import EgressGateway
-from research_swarm.runtime_supervisor import DockerWorkerSupervisor, WorkerSpec
 
 
 pytestmark = pytest.mark.skipif(docker is None, reason="Docker SDK is optional")
