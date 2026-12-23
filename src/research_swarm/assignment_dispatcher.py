@@ -89,7 +89,7 @@ def _openhands_workspace(server_image: str, network: str, workspace_path: Path, 
             server_image=server_image,
             network=network,
             volumes=[f"{workspace_path}:/workspace"],
-            forward_env=["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"],
+            forward_env=["DEBUG", "SESSION_API_KEY", "OH_SESSION_API_KEYS_0", "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY"],
             detach_logs=False,
         )
     finally:
