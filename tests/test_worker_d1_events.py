@@ -44,6 +44,7 @@ def test_worker_lifecycle_event_reaches_d1_with_live_lease_fence():
     assert "lease_owner=?" in sql
     assert "lease_token=?" in sql
     assert params[0] == "mission-42"
-    assert params[-3:] == ("worker-17", "lease-secret", params[-1])
+    assert params[-3:-1] == ("worker-17", "lease-secret")
+    assert isinstance(params[-1], int)
     assert "[REDACTED]" in params[3]
     assert "nvapi-" not in params[3]
