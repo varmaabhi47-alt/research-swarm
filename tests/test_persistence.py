@@ -260,9 +260,11 @@ def test_checkpoint_writes_reject_stale_mission_lease(sqlite_backed_saver):
 
 def test_checkpoint_lease_context_rejects_wrong_thread(sqlite_backed_saver):
     saver = sqlite_backed_saver
-    with saver.lease_context("mission-a", "worker-a", "token-a"):
-        with pytest.raises(RuntimeError, match="does not match"):
-            saver.put(
+    with (
+        saver.lease_context("mission-a", "worker-a", "token-a"),
+        pytest.raises(RuntimeError, match="does not match"),
+    ):
+        saver.put(
                 {"configurable": {"thread_id": "mission-b"}},
                 _checkpoint("0001", "wrong thread"), {}, {},
             )
@@ -275,9 +277,11 @@ def test_expired_lease_cannot_write_checkpoint(sqlite_backed_saver):
     store = MissionStore(saver)
     store.create_mission("expired-thread", {"task": "test"})
     claim = store.claim_mission("expired-thread", "worker-a", lease_seconds=2, now=100)
-    with saver.lease_context("expired-thread", "worker-a", claim["lease_token"]):
-        with pytest.raises(RuntimeError, match="lease is no longer current"):
-            saver.put(
+    with (
+        saver.lease_context("expired-thread", "worker-a", claim["lease_token"]),
+        pytest.raises(RuntimeError, match="lease is no longer current"),
+    ):
+        saver.put(
                 {"configurable": {"thread_id": "expired-thread"}},
                 _checkpoint("0001", "expired"), {}, {},
             )
