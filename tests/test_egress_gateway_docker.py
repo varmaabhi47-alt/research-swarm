@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import os
+import socket
+import socketserver
+import threading
 
 import pytest
 
@@ -58,6 +61,15 @@ def denied(opener, url):
         return True
 
 direct_blocked = denied(direct, "https://1.1.1.1/")
+host_blocked = True
+try:
+    socket.create_connection(
+        (os.environ["RS_HOST_PROBE_IP"], int(os.environ["RS_HOST_PROBE_PORT"])),
+        timeout=3,
+    )
+    host_blocked = False
+except OSError:
+    pass
 disallowed_blocked = denied(proxied, "https://example.org/")
 private_ip_blocked = denied(proxied, "https://127.0.0.1/")
 try:
@@ -68,14 +80,27 @@ except Exception as exc:
 
 result = {
     "direct_egress_blocked": direct_blocked,
+    "host_network_blocked": host_blocked,
     "disallowed_domain_blocked": disallowed_blocked,
     "private_ip_blocked": private_ip_blocked,
     "allowed_domain_status": allowed_status,
 }
 print("EGRESS_PROBE:" + json.dumps(result), flush=True)
-if not all((direct_blocked, disallowed_blocked, private_ip_blocked, allowed_status == 200)):
+if not all((direct_blocked, host_blocked, disallowed_blocked, private_ip_blocked, allowed_status == 200)):
     raise SystemExit(2)
 '''
+    host_ip = gateway.network.attrs["IPAM"]["Config"][0]["Gateway"]
+
+    class ProbeHandler(socketserver.BaseRequestHandler):
+        def handle(self):
+            self.request.sendall(b"host-service-reached")
+
+    class ReuseTCPServer(socketserver.TCPServer):
+        allow_reuse_address = True
+
+    host_server = ReuseTCPServer((host_ip, 0), ProbeHandler)
+    host_thread = threading.Thread(target=host_server.serve_forever, daemon=True)
+    host_thread.start()
     try:
         container = supervisor.provision(
             WorkerSpec(
@@ -87,7 +112,12 @@ if not all((direct_blocked, disallowed_blocked, private_ip_blocked, allowed_stat
                 runtime_seconds=40,
                 command=("python", "-c", script),
             ),
-            env={"HTTP_PROXY": gateway.proxy_url, "HTTPS_PROXY": gateway.proxy_url},
+            env={
+                "HTTP_PROXY": gateway.proxy_url,
+                "HTTPS_PROXY": gateway.proxy_url,
+                "RS_HOST_PROBE_IP": host_ip,
+                "RS_HOST_PROBE_PORT": str(host_server.server_address[1]),
+            },
         )
         result = supervisor.wait_and_cleanup(
             container, mission_id="egress-mission",
@@ -95,6 +125,7 @@ if not all((direct_blocked, disallowed_blocked, private_ip_blocked, allowed_stat
         )
         assert result["exit_code"] == 0, result["logs"]
         assert '"direct_egress_blocked": true' in result["logs"]
+        assert '"host_network_blocked": true' in result["logs"]
         assert '"disallowed_domain_blocked": true' in result["logs"]
         assert '"private_ip_blocked": true' in result["logs"]
         assert '"allowed_domain_status": 200' in result["logs"]
