@@ -6,7 +6,7 @@ Autonomous multi-agent research and orchestration platform.
 
 ## Project status
 
-The repository now has a minimal Python runtime foundation, an official NVIDIA model adapter, a dedicated Supabase Postgres database, private mission metadata tables, and an integration for LangGraph's official PostgreSQL checkpointer. The full agent runtime, dashboard and end-to-end mission lifecycle are still under development; do not treat this as a production-ready autonomous system yet.
+The repository has a minimal Python runtime foundation, an official NVIDIA model adapter, and a Cloudflare D1 persistence adapter for LangGraph checkpoints. The full agent runtime, mission repository, dashboard and end-to-end lifecycle are still under development; this is not production-ready yet.
 
 ## Start here
 
@@ -35,7 +35,7 @@ The repository now has a minimal Python runtime foundation, an official NVIDIA m
 
 ## Important deployment note
 
-GitHub Pages is static hosting and GitHub Actions jobs are bounded, quota-limited runs. This setup is not an always-on backend. Supabase Free also has finite quotas and inactivity pause behavior. See the persistence guide before enabling a live database workflow.
+GitHub Pages is static hosting and GitHub Actions jobs are bounded, quota-limited runs. This setup is not an always-on backend. Cloudflare Free has finite quotas; monitor usage and do not upgrade automatically.
 
 ## License
 
