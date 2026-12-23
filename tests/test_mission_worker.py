@@ -166,7 +166,7 @@ def test_worker_resumes_from_last_completed_graph_node_after_worker_crash():
             heartbeat_interval=0.1,
         ).run_once()
 
-        assert result["status"] == "completed"
+        assert result["status"] == "completed", result
         assert planner_calls == ["study battery chemistry"]
         assert specialist_calls == ["study battery chemistry"]
         assert synthesis_calls == [
