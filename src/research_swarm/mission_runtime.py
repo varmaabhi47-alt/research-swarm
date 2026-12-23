@@ -178,12 +178,12 @@ class MissionStore:
             action_json = json.dumps(requested_action, sort_keys=True, separators=(",", ":"))
             rows = self.db._query(
                 "INSERT INTO swarm_idempotency_keys "
-                "(idempotency_key,mission_id,operation,status,created_at,updated_at) "
-                "SELECT ?,?,?,'started',?,? WHERE EXISTS "
+                "(idempotency_key,mission_id,operation,status,result_json,created_at,updated_at) "
+                "SELECT ?,?,?,'started',json_object('approval_key',?),?,? WHERE EXISTS "
                 "(SELECT 1 FROM swarm_approvals WHERE mission_id=? AND approval_key=? "
                 "AND status='approved' AND consumed_at IS NULL AND requested_action_json=?) "
                 "ON CONFLICT(idempotency_key) DO NOTHING RETURNING *",
-                (idempotency_key, mission_id, operation, timestamp, timestamp,
+                (idempotency_key, mission_id, operation, approval_key, timestamp, timestamp,
                  mission_id, approval_key, action_json),
             )
         if rows:
