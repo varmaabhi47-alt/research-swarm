@@ -374,6 +374,7 @@ class DockerAssignmentDispatcher:
             result = self.supervisor.wait_and_cleanup(
                 container, mission_id=mission_id,
                 assignment_id=assignment_id, timeout=self.browser_timeout,
+                event_thread=event_thread, event_stop_event=stop_events,
             )
             logs = result.get("logs", "")
             if result.get("exit_code") != 0:
