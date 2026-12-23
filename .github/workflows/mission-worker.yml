@@ -97,7 +97,7 @@ jobs:
             OPENHANDS_API_KEY="$OPENHANDS_API_KEY" \
             OPENHANDS_MODEL="$OPENHANDS_MODEL" \
             OPENHANDS_BASE_URL="$OPENHANDS_BASE_URL" \
-            NVIDIA_BASE_URL="$NVIDIA_BASE_URL" \
+            NVIDIA_BASE_URL="${NVIDIA_BASE_URL:-https://integrate.api.nvidia.com/v1}" \
             RS_WORKER_MODE="$RS_WORKER_MODE" \
             RS_WORKSPACE_ROOT="$RS_WORKSPACE_ROOT" \
             RS_SQUID_IMAGE="$RS_SQUID_IMAGE" \
