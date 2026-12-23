@@ -36,5 +36,9 @@ jobs:
           IMAGE="$(docker image inspect python:3.12-slim --format '{{index .RepoDigests 0}}')"
           test -n "$IMAGE"
           echo "RS_DOCKER_TEST_IMAGE=$IMAGE" >> "$GITHUB_ENV"
-      - name: Run real Docker integration tests
-        run: pytest -q tests/test_runtime_supervisor_docker.py
+          docker pull ubuntu/squid:latest
+          SQUID_IMAGE="$(docker image inspect ubuntu/squid:latest --format '{{index .RepoDigests 0}}')"
+          test -n "$SQUID_IMAGE"
+          echo "RS_SQUID_TEST_IMAGE=$SQUID_IMAGE" >> "$GITHUB_ENV"
+      - name: Run real Docker lifecycle and egress integration tests
+        run: pytest -q tests/test_runtime_supervisor_docker.py tests/test_egress_gateway_docker.py
