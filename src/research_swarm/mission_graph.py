@@ -6,7 +6,8 @@ synthesizes their outputs. Provider/model and tool implementations remain replac
 """
 from __future__ import annotations
 
-from typing import Any, Callable, TypedDict
+from collections.abc import Callable
+from typing import Any, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 
@@ -75,7 +76,7 @@ class MissionGraph:
         validated: list[dict[str, str]] = []
         for item in plan:
             if not isinstance(item, dict):
-                raise ValueError("Each assignment must be an object.")
+                raise TypeError("Each assignment must be an object.")
             specialist = item.get("specialist")
             objective = item.get("objective")
             if specialist not in self._specialists:
@@ -103,7 +104,7 @@ class MissionGraph:
                     "status": "completed",
                     "result": result,
                 })
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - isolate adapter failures per assignment
                 outputs.append({
                     "index": index,
                     "specialist": specialist_name,
