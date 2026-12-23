@@ -166,7 +166,7 @@ class DockerWorkerSupervisor:
                     all=True,
                     filters={"label": [
                         f"research-swarm.assignment={spec.assignment_id}",
-                        "research-swarm.kind=egress-gateway",
+                        "research-swarm.kind=egress-network-gateway",
                     ]},
                 )
             }
