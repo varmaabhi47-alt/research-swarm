@@ -74,8 +74,8 @@ jobs:
 
       - name: Pull and pin the OpenHands Agent Server image
         run: |
-          docker pull ghcr.io/openhands/agent-server:latest-python
-          IMAGE="$(docker image inspect ghcr.io/openhands/agent-server:latest-python --format '{{index .RepoDigests 0}}')"
+          docker pull ghcr.io/openhands/agent-server:1.73.1-python
+          IMAGE="$(docker image inspect ghcr.io/openhands/agent-server:1.73.1-python --format '{{index .RepoDigests 0}}')"
           test -n "$IMAGE"
           echo "RS_OPENHANDS_TEST_IMAGE=$IMAGE" >> "$GITHUB_ENV"
 

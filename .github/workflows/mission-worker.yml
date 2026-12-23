@@ -64,8 +64,8 @@ jobs:
           SQUID_IMAGE="$(docker image inspect ubuntu/squid:latest --format '{{index .RepoDigests 0}}')"
           test -n "$SQUID_IMAGE"
           echo "RS_SQUID_IMAGE=$SQUID_IMAGE" >> "$GITHUB_ENV"
-          docker pull ghcr.io/openhands/agent-server:latest-python
-          OPENHANDS_IMAGE="$(docker image inspect ghcr.io/openhands/agent-server:latest-python --format '{{index .RepoDigests 0}}')"
+          docker pull ghcr.io/openhands/agent-server:1.73.1-python
+          OPENHANDS_IMAGE="$(docker image inspect ghcr.io/openhands/agent-server:1.73.1-python --format '{{index .RepoDigests 0}}')"
           test -n "$OPENHANDS_IMAGE"
           echo "OPENHANDS_AGENT_SERVER_IMAGE=$OPENHANDS_IMAGE" >> "$GITHUB_ENV"
           docker build -f Dockerfile.browser-worker -t research-swarm-browser-worker:worker .
