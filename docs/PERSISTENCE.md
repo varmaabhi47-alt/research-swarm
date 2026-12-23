@@ -14,9 +14,9 @@ Never put the API token in dashboard JavaScript, source files, logs, or chat. Th
 
 ## Schema and checkpointing
 
-Apply `migrations/0001_runtime.sql` and `migrations/0002_mission_runtime.sql`. The live smoke workflow applies both and adds the approval-consumption column to existing databases when needed. Migration 0002 installs database triggers for ordered events and approval lifecycle transitions.
+Apply `migrations/0001_runtime.sql` and `migrations/0002_mission_runtime.sql`. The live smoke workflow applies both and adds the approval-consumption column to existing databases when needed. It then verifies checkpoint round-trip across fresh processes, mission lifecycle invariants, and lease fencing against the configured live D1 database. Migration 0002 installs database triggers for ordered events and approval lifecycle transitions.
 
-The custom `D1CheckpointSaver` implements LangGraph's `BaseCheckpointSaver`. Checkpoints and pending writes are serialized by LangGraph's serializer and stored as base64 text.
+The custom `D1CheckpointSaver` implements LangGraph's `BaseCheckpointSaver`. Checkpoints and pending writes are serialized by LangGraph's serializer and stored as base64 text. During mission execution, `lease_context()` fences both checkpoint and pending-write inserts/upserts against the current running mission, owner, token and unexpired lease. Stale workers are rejected.
 
 ## Mission runtime guarantees
 

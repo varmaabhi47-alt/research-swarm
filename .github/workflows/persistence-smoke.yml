@@ -2,7 +2,7 @@ name: D1 persistence smoke test
 
 on:
   push:
-    branches: [feat/cloudflare-d1-persistence, feat/mission-runtime-safety]
+    branches: [feat/cloudflare-d1-persistence, feat/mission-runtime-safety, feat/langgraph-mission-orchestrator]
   workflow_dispatch:
 
 permissions:
@@ -72,3 +72,5 @@ jobs:
         run: python -m research_swarm.persistence_smoke read "$THREAD_ID"
       - name: Exercise mission runtime against live D1
         run: python -m research_swarm.mission_runtime_smoke
+      - name: Verify live checkpoint lease fencing
+        run: python -m research_swarm.checkpoint_lease_smoke
