@@ -82,6 +82,7 @@ def test_checkpoint_smoke_uses_langgraph_checkpoint_shape_and_finishes(monkeypat
         assert "channel_versions" in checkpoint
         assert "versions_seen" in checkpoint
         assert checkpoint["pending_sends"] == []
+    assert store.created[1]["kind"] == "smoke"
     assert store.finished is not None
     assert store.finished[0] == store.created[0]
     assert store.finished[1] == "smoke-worker-b"
