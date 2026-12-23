@@ -178,7 +178,17 @@ via off
             network.reload()
             gateway.reload()
             if gateway.status != "running":
-                raise RuntimeError("Squid egress gateway failed to start")
+                try:
+                    details = gateway.logs(stdout=True, stderr=True, tail=80).decode(
+                        "utf-8", errors="replace"
+                    )[-4000:]
+                except Exception:
+                    details = "Container logs unavailable"
+                state = gateway.attrs.get("State", {})
+                raise RuntimeError(
+                    "Squid egress gateway failed to start "
+                    f"(exit={state.get('ExitCode')}, error={state.get('Error')}): {details}"
+                )
             if not network.attrs.get("Internal"):
                 raise RuntimeError("Docker did not create an internal-only worker network")
             return EgressSession(
