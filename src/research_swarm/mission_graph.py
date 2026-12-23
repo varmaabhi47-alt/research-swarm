@@ -6,6 +6,7 @@ synthesizes their outputs. Provider/model and tool implementations remain replac
 """
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
 from typing import Any, TypedDict
 
