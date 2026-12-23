@@ -50,6 +50,7 @@ class MissionGraph:
         self._planner = planner
         self._specialists = dict(specialists)
         self._synthesizer = synthesizer
+        self.checkpointer = checkpointer
         self._max_assignments = max_assignments
         self._max_task_chars = max_task_chars
 
