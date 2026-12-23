@@ -1,16 +1,19 @@
 """Per-assignment Squid egress gateway on an internal-only Docker network."""
 from __future__ import annotations
 
-import tempfile
 import hashlib
+import logging
 import os
 import shutil
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from research_swarm.runtime_policy import _valid_domain_pattern
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -71,8 +74,8 @@ class EgressGateway:
         for chain, rule in (("INPUT", input_rule), ("DOCKER-USER", forward_rule)):
             try:
                 cls._iptables("-D", chain, *rule, check=False)
-            except Exception:
-                pass
+            except (OSError, subprocess.SubprocessError):
+                continue
 
     @staticmethod
     def _config(domains: tuple[str, ...]) -> str:
@@ -101,15 +104,27 @@ forwarded_for delete
 via off
 """
 
-    def open(self, assignment_id: str, domains: tuple[str, ...], *, mission_id: str, lease_owner: str, lease_token: str, extra_hosts: dict[str, str] | None = None) -> EgressSession:
-        config = tempfile.NamedTemporaryFile(
-            mode="w", prefix="research-swarm-squid-", suffix=".conf", delete=False
-        )
-        path = Path(config.name)
+    def open(
+        self,
+        assignment_id: str,
+        domains: tuple[str, ...],
+        *,
+        mission_id: str,
+        lease_owner: str,
+        lease_token: str,
+        extra_hosts: dict[str, str] | None = None,
+    ) -> EgressSession:
+        path: Path | None = None
+        network = None
+        gateway = None
+        bridge_interface: str | None = None
+        subnet: str | None = None
         try:
-            config.write(self._config(domains))
-            config.flush()
-            config.close()
+            with tempfile.NamedTemporaryFile(
+                mode="w", prefix="research-swarm-squid-", suffix=".conf", delete=False
+            ) as config:
+                path = Path(config.name)
+                config.write(self._config(domains))
             os.chmod(path, 0o644)
             network = self.client.networks.create(
                 name=f"rs-egress-{assignment_id[:12]}",
@@ -121,66 +136,68 @@ via off
                     "research-swarm.assignment": assignment_id,
                     "research-swarm.mission": mission_id,
                     "research-swarm.lease-owner": lease_owner,
-                    "research-swarm.lease-token-sha256": hashlib.sha256(lease_token.encode()).hexdigest(),
+                    "research-swarm.lease-token-sha256": hashlib.sha256(
+                        lease_token.encode()
+                    ).hexdigest(),
                     "research-swarm.kind": "egress-network",
                 },
             )
-            gateway = None
             bridge_interface = "br-" + network.id[:12]
-            try:
-                network.reload()
-                ipam = network.attrs.get("IPAM", {}).get("Config", [])
-                subnet = ipam[0].get("Subnet") if ipam else None
-                if not subnet or network.attrs.get("EnableIPv6"):
-                    raise RuntimeError("Egress network must use one IPv4 subnet with IPv6 disabled")
-                self._install_host_firewall(bridge_interface, subnet)
-                gateway = self.client.containers.run(
-                    image=self.image,
-                    entrypoint=["/usr/sbin/squid"],
-                    command=["-N", "-f", "/etc/squid/squid.conf"],
-                    detach=True,
-                    network="bridge",
-                    extra_hosts=extra_hosts or {},
-                    read_only=True,
-                    cap_drop=["ALL"],
-                    security_opt=["no-new-privileges:true"],
-                    user="13:13",
-                    tmpfs={
-                        "/var/spool/squid": "rw,noexec,nosuid,size=64m,uid=13,gid=13",
-                        "/var/log/squid": "rw,noexec,nosuid,size=16m,uid=13,gid=13",
-                        "/tmp": "rw,noexec,nosuid,size=16m,uid=13,gid=13",
-                        "/var/cache/squid": "rw,noexec,nosuid,size=32m,uid=13,gid=13",
-                    },
-                    volumes={str(path): {"bind": "/etc/squid/squid.conf", "mode": "ro"}},
-                    labels={
-                        "research-swarm.managed": "true",
-                        "research-swarm.assignment": assignment_id,
-                        "research-swarm.mission": mission_id,
-                        "research-swarm.kind": "egress-gateway",
-                    },
-                )
-                network.connect(gateway, aliases=["egress-proxy"])
-                gateway.reload()
-                if gateway.status != "running":
-                    raise RuntimeError("Squid egress gateway failed to start")
-                if not network.attrs.get("Internal"):
-                    raise RuntimeError("Docker did not create an internal-only worker network")
-                return EgressSession(
-                    network, gateway, path, "http://egress-proxy:3128",
-                    bridge_interface, subnet,
-                )
-            except Exception:
-                if gateway is not None:
-                    try:
-                        gateway.remove(force=True, v=True)
-                    except Exception:
-                        pass
-                try:
-                    if "subnet" in locals():
-                        self._remove_host_firewall(bridge_interface, subnet)
-                finally:
-                    network.remove()
-                raise
+            network.reload()
+            ipam = network.attrs.get("IPAM", {}).get("Config", [])
+            subnet = ipam[0].get("Subnet") if ipam else None
+            if not subnet or network.attrs.get("EnableIPv6"):
+                raise RuntimeError("Egress network must use one IPv4 subnet with IPv6 disabled")
+            self._install_host_firewall(bridge_interface, subnet)
+            gateway = self.client.containers.run(
+                image=self.image,
+                entrypoint=["/usr/sbin/squid"],
+                command=["-N", "-f", "/etc/squid/squid.conf"],
+                detach=True,
+                network="bridge",
+                extra_hosts=extra_hosts or {},
+                read_only=True,
+                cap_drop=["ALL"],
+                security_opt=["no-new-privileges:true"],
+                user="13:13",
+                tmpfs={
+                    "/var/spool/squid": "rw,noexec,nosuid,size=64m,uid=13,gid=13",
+                    "/var/log/squid": "rw,noexec,nosuid,size=16m,uid=13,gid=13",
+                    "/tmp": "rw,noexec,nosuid,size=16m,uid=13,gid=13",
+                    "/var/cache/squid": "rw,noexec,nosuid,size=32m,uid=13,gid=13",
+                },
+                volumes={str(path): {"bind": "/etc/squid/squid.conf", "mode": "ro"}},
+                labels={
+                    "research-swarm.managed": "true",
+                    "research-swarm.assignment": assignment_id,
+                    "research-swarm.mission": mission_id,
+                    "research-swarm.kind": "egress-gateway",
+                },
+            )
+            network.connect(gateway, aliases=["egress-proxy"])
+            network.reload()
+            gateway.reload()
+            if gateway.status != "running":
+                raise RuntimeError("Squid egress gateway failed to start")
+            if not network.attrs.get("Internal"):
+                raise RuntimeError("Docker did not create an internal-only worker network")
+            return EgressSession(
+                network, gateway, path, "http://egress-proxy:3128",
+                bridge_interface, subnet,
+            )
         except Exception:
-            path.unlink(missing_ok=True)
+            if gateway is not None:
+                try:
+                    gateway.remove(force=True, v=True)
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Failed to remove a partially created Squid gateway: %s", exc)
+            if bridge_interface and subnet:
+                self._remove_host_firewall(bridge_interface, subnet)
+            if network is not None:
+                try:
+                    network.remove()
+                except Exception as exc:  # noqa: BLE001
+                    logger.debug("Failed to remove a partially created egress network: %s", exc)
+            if path is not None:
+                path.unlink(missing_ok=True)
             raise
