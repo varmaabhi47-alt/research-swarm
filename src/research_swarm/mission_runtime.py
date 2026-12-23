@@ -64,15 +64,30 @@ class MissionStore:
         )
 
     @staticmethod
-    def _diagnostic_smoke_predicate(column: str = "input_json") -> str:
-        """Identify explicitly tagged diagnostic missions, never user tasks."""
-        return (
+    def _diagnostic_smoke_predicate(
+        column: str = "input_json", mission_id_column: str = "mission_id"
+    ) -> str:
+        """Identify current and legacy diagnostic missions without tagging user work."""
+        legacy_id = (
+            f"({mission_id_column} LIKE 'checkpoint-lease-smoke-%' "
+            f"OR {mission_id_column} LIKE 'runtime-smoke-%')"
+        )
+        legacy_task = (
+            f"CASE WHEN json_valid({column}) THEN "
+            f"CASE WHEN json_type({column})='object' THEN "
+            f"CASE WHEN json_type({column}, '$.task')='text' THEN "
+            f"lower(trim(json_extract({column}, '$.task'))) "
+            "IN ('checkpoint lease smoke', 'runtime lifecycle smoke') "
+            "ELSE 0 END ELSE 0 END ELSE 0 END"
+        )
+        tagged_kind = (
             f"CASE WHEN json_valid({column}) THEN "
             f"CASE WHEN json_type({column})='object' THEN "
             f"CASE WHEN json_type({column}, '$.kind')='text' "
             f"THEN json_extract({column}, '$.kind')='smoke' ELSE 0 END "
             f"ELSE 0 END ELSE 0 END"
         )
+        return f"({legacy_id} OR ({legacy_task})=1 OR ({tagged_kind})=1)"
 
     def quarantine_malformed_missions(self, *, now: int | None = None) -> int:
         """Quarantine malformed and diagnostic-only queued/expired missions."""
