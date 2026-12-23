@@ -306,7 +306,6 @@ class D1CheckpointSaver(BaseCheckpointSaver):
         task_path: str = "",
     ) -> None:
         configurable = config["configurable"]
-        configurable = config["configurable"]
         if not writes:
             return
         thread_id = configurable["thread_id"]
