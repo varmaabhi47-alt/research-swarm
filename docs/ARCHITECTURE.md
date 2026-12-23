@@ -19,7 +19,8 @@
 2. **NVIDIA agents:** `nvidia_agents.py` uses the already-installed official `langchain-nvidia-ai-endpoints` package. The planner, each specialist, and synthesizer receive separate strict structured-output schemas. Specialist names are allowlisted; no arbitrary tool execution is exposed.
 3. **Evidence guard:** specialist reports separate findings, evidence references and uncertainties. When no specialist returns evidence, synthesis confidence is forced to low and an explicit evidence gap is added. This is a guardrail, not independent verification that cited sources are genuine.
 4. **Persistence:** Cloudflare D1 stores LangGraph checkpoints; `MissionStore` provides atomic claims, lease fencing, approval records, ordered events and idempotency primitives.
-5. **Worker bridge:** `mission_worker.py` claims one queued mission, starts a lease-heartbeat thread during graph execution, resumes the graph with the durable mission ID as its LangGraph thread ID, and writes completed/failed state only through the current lease token.
+5. **Worker bridge:** `mission_worker.py` claims one queued mission, starts a lease-heartbeat thread during graph execution, resumes pending LangGraph nodes using the durable mission ID, and writes completed/failed state only through the current lease token.
+6. **Checkpoint fencing:** `D1CheckpointSaver.lease_context()` binds writes to mission ID, worker ID and lease token. Both checkpoint writes and pending task writes use conditional SQL predicates against the live lease; stale or expired workers are rejected. Batch pending writes remain transactional.
 6. **Validation:** offline tests use fake model adapters and SQLite-backed D1-compatible lifecycle tests; they do not make NVIDIA inference calls or incur provider usage.
 
 ## Remaining integration and safety work
@@ -35,7 +36,7 @@
 
 queued → running → completed | failed | waiting_approval → queued | cancelled
 
-A worker claims queued missions with a unique lease token. It renews that lease while the graph is executing; expired leases can be reclaimed, and the old token cannot finalize the mission. A failed specialist blocks synthesis. LangGraph state is keyed by mission ID, but exact-turn crash recovery is not yet certified until checkpoint writes are fenced and restart tests pass.
+A worker claims queued missions with a unique lease token. It renews that lease while the graph is executing; expired leases can be reclaimed, and the old token cannot finalize the mission. A failed specialist blocks synthesis. LangGraph state is keyed by mission ID; on retry, the graph resumes with `invoke(None, config)` when a checkpoint has pending nodes. Completed nodes are not re-run in the interruption regression test. Live D1 restart behavior remains to be verified.
 
 Sensitive actions can transition into an approval wait before execution. Every mission should record:
 - immutable mission ID and input;
