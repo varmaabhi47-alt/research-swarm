@@ -90,7 +90,8 @@ with sync_playwright() as playwright:
                 image=browser_image,
                 egress_network=gateway.network.name,
                 runtime_seconds=50,
-                command=("python", "-c", script),
+                entrypoint=("python",),
+                command=("-c", script),
             ),
             env={
                 "HTTP_PROXY": gateway.proxy_url,
