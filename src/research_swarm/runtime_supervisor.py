@@ -94,10 +94,13 @@ class DockerWorkerSupervisor:
 
     def _emit(self, mission_id: str, event_type: str, payload: dict[str, Any]) -> None:
         safe_payload = json.loads(json.dumps(payload, default=str)) 
-        self.store.append_event(
-            mission_id, event_type, safe_payload,
-            worker_id=self.lease_owner, lease_token=self.lease_token,
-        )
+        if self.lease_owner and self.lease_token:
+            self.store.append_event(
+                mission_id, event_type, safe_payload,
+                worker_id=self.lease_owner, lease_token=self.lease_token,
+            )
+        else:
+            self.store.append_event(mission_id, event_type, safe_payload)
         if self.event_sink:
             self.event_sink(mission_id, {"type": event_type, **safe_payload})
 
