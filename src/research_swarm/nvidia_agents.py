@@ -17,7 +17,7 @@ from research_swarm.specialist_catalog import get_specialist_profile, specialist
 from research_swarm.tool_policy import tools_for_specialist
 
 
-def _assignment_schema(specialist_names: list[str], max_assignments: int) -> dict[str, Any]:
+def _assignment_schema(specialist_names: list[str], max_assignments: int, runtimes: list[str] | None = None) -> dict[str, Any]:
     return {
         "title": "MissionPlan",
         "type": "object",
@@ -31,8 +31,9 @@ def _assignment_schema(specialist_names: list[str], max_assignments: int) -> dic
                     "properties": {
                         "specialist": {"type": "string", "enum": specialist_names},
                         "objective": {"type": "string"},
+                        "runtime": {"type": "string", "enum": runtimes or ["local"]},
                     },
-                    "required": ["specialist", "objective"],
+                    "required": ["specialist", "objective", "runtime"],
                     "additionalProperties": False,
                 },
             }
@@ -123,14 +124,19 @@ def create_nvidia_mission_graph(
         raise ValueError("max_assignments must be between 1 and 32.")
 
     chat = model if model is not None else create_nvidia_chat_model()
-    planner_llm = chat.with_structured_output(_assignment_schema(names, max_assignments))
+    planner_llm = chat.with_structured_output(
+        _assignment_schema(
+            names, max_assignments,
+            ["openhands", "browser_use"] if assignment_dispatcher else ["local"],
+        )
+    )
     specialist_llm = chat.with_structured_output(SPECIALIST_RESULT_SCHEMA)
     synthesis_llm = chat.with_structured_output(SYNTHESIS_SCHEMA)
 
     def planner(task: str) -> list[dict[str, str]]:
         response = planner_llm.invoke(
             "Create a concise research plan for this mission. Assign only the listed "
-            "specialists. Give each a distinct, verifiable objective. Do not invent "
+            "specialists. Give each a distinct, verifiable objective. Select the execution "
             "results or claim work has already been done.\n"
             f"Available specialists: {', '.join(names)}\nMission: {task}"
         )
