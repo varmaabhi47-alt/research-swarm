@@ -1,29 +1,36 @@
-import asyncio
-
 import pytest
 
-from research_swarm.persistence import _database_url, open_checkpointer
+from research_swarm.persistence import D1CheckpointSaver, _settings
 
 
-def test_database_url_requires_configuration(monkeypatch):
-    monkeypatch.delenv("DATABASE_URL", raising=False)
-
-    with pytest.raises(RuntimeError, match="DATABASE_URL is not configured"):
-        _database_url()
-
-
-@pytest.mark.parametrize("value", ["https://example.com", "postgresql://", "not-a-url"])
-def test_database_url_rejects_invalid_values(value):
-    with pytest.raises(ValueError, match="valid PostgreSQL"):
-        _database_url(value)
+def test_settings_fail_closed(monkeypatch):
+    for key in ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "D1_DATABASE_ID"):
+        monkeypatch.delenv(key, raising=False)
+    with pytest.raises(RuntimeError, match="Missing required Cloudflare settings"):
+        _settings()
 
 
-def test_checkpointer_fails_before_importing_database_driver_without_url(monkeypatch):
-    monkeypatch.delenv("DATABASE_URL", raising=False)
+def test_settings_read_cloudflare_environment(monkeypatch):
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "test-token")
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "account")
+    monkeypatch.setenv("D1_DATABASE_ID", "database")
+    assert _settings() == ("test-token", "account", "database")
 
-    async def run():
-        with pytest.raises(RuntimeError, match="DATABASE_URL is not configured"):
-            async with open_checkpointer():
-                pass
 
-    asyncio.run(run())
+def test_saver_uses_configured_d1_endpoint():
+    saver = D1CheckpointSaver("token", "account", "database")
+    assert saver.endpoint.endswith("/accounts/account/d1/database/database/query")
+    assert saver.token == "token"
+
+
+def test_saver_requires_configuration(monkeypatch):
+    for key in ("CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID", "D1_DATABASE_ID"):
+        monkeypatch.delenv(key, raising=False)
+    with pytest.raises(RuntimeError, match="Missing required Cloudflare settings"):
+        D1CheckpointSaver()
+
+
+def test_checkpoint_blob_round_trip():
+    value = ("json", b'{"ok":true}')
+    kind, blob = D1CheckpointSaver._blob(value)
+    assert D1CheckpointSaver._unblob(kind, blob) == value
