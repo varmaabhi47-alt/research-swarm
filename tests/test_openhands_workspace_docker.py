@@ -49,7 +49,7 @@ def test_openhands_workspace_has_model_only_egress_and_hardened_container(tmp_pa
                     logs = client.containers.get(self._container_id).logs(
                         tail=200
                     ).decode("utf-8", errors="replace")
-                except Exception as log_error:
+                except docker.errors.DockerException as log_error:
                     logs = f"Unable to read Agent Server logs: {log_error}"
                 raise RuntimeError(
                     f"{exc}\\nOpenHands Agent Server startup logs:\\n{logs}"
