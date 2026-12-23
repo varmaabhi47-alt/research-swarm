@@ -6,7 +6,7 @@ WORKDIR /opt/research-swarm
 COPY pyproject.toml README.md ./
 COPY src ./src
 RUN python -m pip install --no-cache-dir --upgrade pip && \
-    python -m pip install --no-cache-dir browser-use==1.0.6 && \
+    python -m pip install --no-cache-dir browser-use==1.0.6 playwright==1.65.2 && \
     python -m pip install --no-cache-dir --no-deps . && \
     python -m playwright install --with-deps chromium
 RUN useradd --create-home --uid 1000 worker && \
