@@ -42,7 +42,7 @@ def test_claim_is_atomic_and_only_one_worker_wins(store):
 
 
 def test_expired_lease_can_be_reclaimed_and_old_owner_fenced(store):
-    store.create_mission("m1", {}, now=100)
+    store.create_mission("m1", {"task": "test"}, now=100)
     first = store.claim_next("worker-a", lease_seconds=10, now=101)
     second = store.claim_next("worker-a", lease_seconds=10, now=111)
     assert first["lease_owner"] == "worker-a"
@@ -56,7 +56,7 @@ def test_expired_lease_can_be_reclaimed_and_old_owner_fenced(store):
 
 
 def test_lease_renewal_requires_live_owner(store):
-    store.create_mission("m1", {}, now=100)
+    store.create_mission("m1", {"task": "test"}, now=100)
     claim = store.claim_next("worker-a", lease_seconds=10, now=101)
     renewed = store.renew_lease(
         "m1", "worker-a", claim["lease_token"], lease_seconds=30, now=105
@@ -69,7 +69,7 @@ def test_lease_renewal_requires_live_owner(store):
 
 
 def test_approval_is_exact_action_bound_and_single_use(store):
-    store.create_mission("m1", {}, now=100)
+    store.create_mission("m1", {"task": "test"}, now=100)
     action = {"kind": "publish", "target": "repo", "content": "hello"}
     store.request_approval("m1", "a1", "publish-1", action, now=101)
     store.decide_approval("m1", "publish-1", approved=True, decided_by="human", now=102)
@@ -85,7 +85,7 @@ def test_approval_is_exact_action_bound_and_single_use(store):
 
 
 def test_idempotency_prevents_replay_and_returns_completed_result(store):
-    store.create_mission("m1", {}, now=100)
+    store.create_mission("m1", {"task": "test"}, now=100)
     claim = store.claim_effect("m1", "key-1", "send_email", now=101)
     assert claim["claimed"] is True
     store.complete_effect("key-1", {"message_id": "provider-123"}, now=102)
@@ -97,14 +97,14 @@ def test_idempotency_prevents_replay_and_returns_completed_result(store):
 
 
 def test_ambiguous_started_effect_fails_closed(store):
-    store.create_mission("m1", {}, now=100)
+    store.create_mission("m1", {"task": "test"}, now=100)
     store.claim_effect("m1", "key-1", "charge_card", now=101)
     with pytest.raises(MissionConflict, match="reconcile before retrying"):
         store.claim_effect("m1", "key-1", "charge_card", now=102)
 
 
 def test_events_have_monotonic_sequence_for_each_transition(store):
-    store.create_mission("m1", {}, now=100)
+    store.create_mission("m1", {"task": "test"}, now=100)
     claim = store.claim_next("worker-a", now=101)
     store.renew_lease("m1", "worker-a", claim["lease_token"], now=102)
     store.finish_mission("m1", "worker-a", claim["lease_token"], {"ok": True}, now=103)
@@ -121,7 +121,7 @@ def test_events_have_monotonic_sequence_for_each_transition(store):
 
 
 def test_approval_decision_is_one_shot(store):
-    store.create_mission("m1", {}, now=100)
+    store.create_mission("m1", {"task": "test"}, now=100)
     store.request_approval("m1", "a1", "k", {"action": "deploy"}, now=101)
     store.decide_approval("m1", "k", approved=False, decided_by="human", now=102)
     with pytest.raises(MissionConflict, match="already been decided"):
@@ -129,7 +129,7 @@ def test_approval_decision_is_one_shot(store):
 
 
 def test_failure_transition_requires_current_fencing_token(store):
-    store.create_mission("m1", {}, now=100)
+    store.create_mission("m1", {"task": "test"}, now=100)
     claim = store.claim_next("worker-a", lease_seconds=10, now=101)
     with pytest.raises(MissionConflict, match="current live lease"):
         store.fail_mission("m1", "worker-a", "wrong-token", "oops", now=102)
@@ -139,8 +139,8 @@ def test_failure_transition_requires_current_fencing_token(store):
 
 
 def test_targeted_claim_does_not_consume_another_queued_mission(store):
-    store.create_mission("older", {}, now=100)
-    store.create_mission("target", {}, now=101)
+    store.create_mission("older", {"task": "older"}, now=100)
+    store.create_mission("target", {"task": "target"}, now=101)
     claim = store.claim_mission("target", "smoke-worker", now=102)
     assert claim["mission_id"] == "target"
     assert store.get_mission("older")["status"] == "queued"
