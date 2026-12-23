@@ -178,6 +178,28 @@ class DockerWorkerSupervisor:
         }
         self._emit(mission_id, "worker_activity", payload)
 
+    def stream_worker_events(
+        self, *, mission_id: str, assignment_id: str, worker_id: str,
+        container: Any, stop_event: threading.Event, max_events: int = 10_000,
+    ) -> int:
+        """Stream structured Browser Use stdout events into lease-fenced D1 events."""
+        count = 0
+        for raw in container.logs(stdout=True, stderr=False, stream=True, follow=True):
+            if stop_event.is_set() or count >= max_events:
+                break
+            line = raw.decode("utf-8", errors="replace").strip()
+            prefix = "RESEARCH_SWARM_EVENT:"
+            if not line.startswith(prefix):
+                continue
+            try:
+                event = json.loads(line[len(prefix):])
+            except json.JSONDecodeError:
+                continue
+            if isinstance(event, dict):
+                self.record_event(mission_id, assignment_id, worker_id, event)
+                count += 1
+        return count
+
     def stream_agent_server_events(
         self, *, mission_id: str, assignment_id: str, worker_id: str,
         websocket_url: str, api_key: str, stop_event: threading.Event,
