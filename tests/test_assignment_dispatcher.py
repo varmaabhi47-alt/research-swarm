@@ -49,7 +49,15 @@ class Networks:
 
 class FakeContainer:
     def __init__(self):
-        self.attrs = {"HostConfig": {"NetworkMode": "rs-code-test"}}
+        self.attrs = {
+            "HostConfig": {
+                "NetworkMode": "rs-code-test",
+                "ReadonlyRootfs": True,
+                "CapDrop": ["ALL"],
+                "SecurityOpt": ["no-new-privileges:true"],
+            },
+            "Config": {"User": "10001:10001"},
+        }
 
     def update(self, **kwargs):
         self.limits = kwargs
@@ -122,10 +130,15 @@ def test_openhands_lifecycle_callbacks_are_persisted_with_active_d1_lease(
     import openhands.sdk
     import openhands.workspace
 
+    import research_swarm.assignment_dispatcher
     import research_swarm.coding_runtime
 
     monkeypatch.setattr(openhands.sdk, "Conversation", FakeConversation)
-    monkeypatch.setattr(openhands.workspace, "DockerWorkspace", FakeWorkspace)
+    monkeypatch.setattr(
+        research_swarm.assignment_dispatcher,
+        "_openhands_workspace",
+        lambda *args: FakeWorkspace(),
+    )
     monkeypatch.setattr(research_swarm.coding_runtime, "create_coding_agent", lambda: object())
     fake_network = Network()
     fake_session = SimpleNamespace(network=fake_network, close=lambda: None)
