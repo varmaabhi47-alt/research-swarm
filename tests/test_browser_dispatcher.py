@@ -134,7 +134,8 @@ def test_browser_dispatch_provisions_proxy_worker_and_persists_streamed_events(
     assert result["summary"] == "Verified the public page."
     assert supervisor.stream_started.is_set()
     kinds = [event[2].get("kind") for event in store.events]
+    event_types = [event[1] for event in store.events]
     assert "browser_step" in kinds
-    assert "worker_exited" in kinds
-    assert "worker_cleaned" in kinds
+    assert "worker_exited" in event_types
+    assert "worker_cleaned" in event_types
     assert FakeGateway.session.closed is True
