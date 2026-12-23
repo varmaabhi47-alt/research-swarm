@@ -44,5 +44,8 @@ jobs:
         run: |
           docker build -f Dockerfile.browser-worker -t research-swarm-browser-worker:ci .
           docker run --rm --entrypoint python research-swarm-browser-worker:ci -c "import browser_use; import playwright; import research_swarm.worker_entrypoint"
+          BROWSER_IMAGE="$(docker image inspect research-swarm-browser-worker:ci --format '{{.Id}}')"
+          test -n "$BROWSER_IMAGE"
+          echo "RS_BROWSER_WORKER_IMAGE=$BROWSER_IMAGE" >> "$GITHUB_ENV"
       - name: Run real Docker lifecycle and egress integration tests
-        run: pytest -q tests/test_runtime_supervisor_docker.py tests/test_egress_gateway_docker.py
+        run: pytest -q tests/test_runtime_supervisor_docker.py tests/test_egress_gateway_docker.py tests/test_browser_worker_egress_docker.py
