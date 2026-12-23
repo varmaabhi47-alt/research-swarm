@@ -204,20 +204,24 @@ class DockerWorkerSupervisor:
     ) -> int:
         """Stream structured Browser Use stdout events into lease-fenced D1 events."""
         count = 0
-        for raw in container.logs(stdout=True, stderr=False, stream=True, follow=True):
-            if stop_event.is_set() or count >= max_events:
-                break
-            line = raw.decode("utf-8", errors="replace").strip()
-            prefix = "RESEARCH_SWARM_EVENT:"
-            if not line.startswith(prefix):
-                continue
-            try:
-                event = json.loads(line[len(prefix):])
-            except json.JSONDecodeError:
-                continue
-            if isinstance(event, dict):
-                self.record_event(mission_id, assignment_id, worker_id, event)
-                count += 1
+        try:
+            for raw in container.logs(stdout=True, stderr=False, stream=True, follow=True):
+                if stop_event.is_set() or count >= max_events:
+                    break
+                line = raw.decode("utf-8", errors="replace").strip()
+                prefix = "RESEARCH_SWARM_EVENT:"
+                if not line.startswith(prefix):
+                    continue
+                try:
+                    event = json.loads(line[len(prefix):])
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(event, dict):
+                    self.record_event(mission_id, assignment_id, worker_id, event)
+                    count += 1
+        except Exception:
+            if not stop_event.is_set():
+                raise
         return count
 
     def stream_agent_server_events(
@@ -273,22 +277,33 @@ class DockerWorkerSupervisor:
                     raise TimeoutError(f"Worker exceeded {timeout} seconds") from exc
                 raise
             logs = container.logs(stdout=True, stderr=True, tail=200)
+            log_text = logs.decode("utf-8", errors="replace")
+            try:
+                container.reload()
+            except Exception:
+                pass
             status = container.attrs.get("State", {}).get("Status", "unknown")
             exit_code = result.get("StatusCode") if isinstance(result, dict) else None
-            log_text = logs.decode("utf-8", errors="replace")
             self._emit(mission_id, "worker_exited", {
                 "assignment_id": assignment_id, "worker_id": container.id,
                 "status": status, "exit_code": exit_code,
-                "log_tail": log_text[-8000:],
             })
             return {"status": status, "exit_code": exit_code, "logs": log_text}
         finally:
             try:
                 container.stop(timeout=3)
-            except (TimeoutError, RuntimeError):
-                # Container removal below is still attempted if graceful stop fails.
+            except Exception:
                 pass
-            container.remove(force=True, v=True)
+            try:
+                container.remove(force=True, v=True)
+            except Exception:
+                pass
+            try:
+                self._emit(mission_id, "worker_cleaned", {
+                    "assignment_id": assignment_id, "worker_id": container.id,
+                })
+            except Exception:
+                pass
 
 
     def reconcile_orphans(self, *, now: int | None = None) -> list[str]:
