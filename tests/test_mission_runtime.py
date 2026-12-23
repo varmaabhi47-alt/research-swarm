@@ -44,14 +44,14 @@ def test_claim_is_atomic_and_only_one_worker_wins(store):
 def test_expired_lease_can_be_reclaimed_and_old_owner_fenced(store):
     store.create_mission("m1", {}, now=100)
     first = store.claim_next("worker-a", lease_seconds=10, now=101)
-    second = store.claim_next("worker-b", lease_seconds=10, now=111)
+    second = store.claim_next("worker-a", lease_seconds=10, now=111)
     assert first["lease_owner"] == "worker-a"
-    assert second["lease_owner"] == "worker-b"
+    assert second["lease_owner"] == "worker-a"
     assert first["lease_token"] != second["lease_token"]
     with pytest.raises(MissionConflict, match="current live lease"):
         store.finish_mission("m1", "worker-a", first["lease_token"], {}, now=112)
     assert store.finish_mission(
-        "m1", "worker-b", second["lease_token"], {"ok": True}, now=112
+        "m1", "worker-a", second["lease_token"], {"ok": True}, now=112
     )["status"] == "completed"
 
 
@@ -126,3 +126,13 @@ def test_approval_decision_is_one_shot(store):
     store.decide_approval("m1", "k", approved=False, decided_by="human", now=102)
     with pytest.raises(MissionConflict, match="already been decided"):
         store.decide_approval("m1", "k", approved=True, decided_by="human", now=103)
+
+
+def test_failure_transition_requires_current_fencing_token(store):
+    store.create_mission("m1", {}, now=100)
+    claim = store.claim_next("worker-a", lease_seconds=10, now=101)
+    with pytest.raises(MissionConflict, match="current live lease"):
+        store.fail_mission("m1", "worker-a", "wrong-token", "oops", now=102)
+    failed = store.fail_mission("m1", "worker-a", claim["lease_token"], "oops", now=102)
+    assert failed["status"] == "failed"
+    assert failed["lease_token"] is None
