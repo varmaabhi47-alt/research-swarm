@@ -11,9 +11,7 @@ def main() -> None:
     mission_id = f"runtime-smoke-{suffix}"
     store = MissionStore()
     store.create_mission(mission_id, {"kind": "smoke"})
-    claim = store.claim_next(f"worker-{suffix}", lease_seconds=90)
-    if not claim or claim["mission_id"] != mission_id:
-        raise RuntimeError("D1 atomic mission claim failed")
+    claim = store.claim_mission(mission_id, f"worker-{suffix}", lease_seconds=90)
     action = {"kind": "publish", "target": "smoke-only", "nonce": suffix}
     approval_key = f"approval-{suffix}"
     store.request_approval(mission_id, f"approval-id-{suffix}", approval_key, action)
@@ -26,6 +24,10 @@ def main() -> None:
     if not effect["claimed"]:
         raise RuntimeError("D1 approval-gated effect claim failed")
     store.complete_effect(effect_key, {"smoke": True})
+    resumed = store.claim_mission(mission_id, f"worker-{suffix}-resume", lease_seconds=90)
+    store.finish_mission(
+        mission_id, resumed["lease_owner"], resumed["lease_token"], {"smoke": "completed"}
+    )
     events = store.db._query(
         "SELECT sequence FROM swarm_mission_events WHERE mission_id=? ORDER BY sequence",
         (mission_id,),
