@@ -23,6 +23,10 @@
 6. **Checkpoint fencing:** `D1CheckpointSaver.lease_context()` binds writes to mission ID, worker ID and lease token. Both checkpoint writes and pending task writes use conditional SQL predicates against the live lease; stale or expired workers are rejected. Batch pending writes remain transactional.
 6. **Validation:** offline tests use fake model adapters and SQLite-backed D1-compatible lifecycle tests; they do not make NVIDIA inference calls or incur provider usage.
 
+## Specialist ecosystem
+
+The role catalog in `specialist_catalog.py` defines research, coding, testing, open-source discovery, web research, data analysis, defensive security, finance research, automation, systems architecture, critique and creative roles. Role prompts do not grant tools. Each role still needs audited tool adapters and runtime-enforced permissions before it can perform external work. See [SPECIALISTS.md](SPECIALISTS.md).
+
 ## Remaining integration and safety work
 
 1. **Checkpoint fencing:** the D1 checkpoint saver currently does not include the mission lease token in checkpoint write predicates. A worker that loses its lease could still write a checkpoint while a replacement worker is starting. Do not run concurrent workers against the same mission until checkpoint writes are lease-fenced atomically.
