@@ -330,6 +330,8 @@ class DockerWorkerSupervisor:
         # when its D1 lease is no longer live.
         for network in client.networks.list(filters={"label": "research-swarm.managed=true"}):
             labels = network.attrs.get("Labels") or {}
+            if labels.get("research-swarm.kind", "").startswith("coordinator-egress"):
+                continue
             mission_id = labels.get("research-swarm.mission")
             if not mission_id:
                 continue
@@ -374,6 +376,8 @@ class DockerWorkerSupervisor:
         )
         for container in containers:
             labels = container.labels or {}
+            if labels.get("research-swarm.kind", "").startswith("coordinator-egress"):
+                continue
             mission_id = labels.get("research-swarm.mission")
             if not mission_id:
                 continue
