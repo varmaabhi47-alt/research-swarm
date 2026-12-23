@@ -65,14 +65,13 @@ def _openhands_workspace(
         "no_proxy": "localhost,127.0.0.1,::1",
     }
     proxy_keys = (*proxy_values, "ALL_PROXY", "all_proxy")
-    original_env: dict[str, str | None] = {
-        key: os.environ.get(key) for key in proxy_keys
-    }
-
     # DockerWorkspace exposes its launcher hooks as module/class globals.
     # Serialize only construction so concurrent assignments cannot wrap or
     # restore each other's hooks; conversations still run concurrently.
     with _OPENHANDS_WORKSPACE_START_LOCK:
+        original_env: dict[str, str | None] = {
+            key: os.environ.get(key) for key in proxy_keys
+        }
         original_run_docker = docker_module._run_docker
         original_wait_for_health = docker_module.DockerWorkspace._wait_for_health
 
