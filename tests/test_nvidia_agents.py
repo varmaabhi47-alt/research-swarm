@@ -174,3 +174,92 @@ def test_structured_json_runnable_rejects_malformed_or_out_of_schema_json():
         nvidia_agents._StructuredJsonRunnable(Bound('{"other":"x"}'), schema).invoke("test")
     with pytest.raises(ValueError, match="outside the schema"):
         nvidia_agents._StructuredJsonRunnable(Bound('{"answer":"ok","extra":1}'), schema).invoke("test")
+
+
+def test_structured_json_runnable_extracts_fenced_and_prefixed_json():
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}},
+              "required": ["answer"], "additionalProperties": False}
+
+    class Bound:
+        def __init__(self, content):
+            self.content = content
+
+        def invoke(self, prompt):
+            return type("Message", (), {"content": self.content})()
+
+    for content in (
+        '~~~json\n{"answer":"ok"}\n~~~',
+        'Reasoning summary:\n{"answer":"ok"}\nFinished.',
+        [{"type": "text", "text": '{"answer":"ok"}'}],
+    ):
+        assert nvidia_agents._StructuredJsonRunnable(Bound(content), schema).invoke(
+            "test"
+        ) == {"answer": "ok"}
+
+
+def test_structured_json_runnable_repairs_once_and_revalidates():
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}},
+              "required": ["answer"], "additionalProperties": False}
+
+    class Bound:
+        def __init__(self):
+            self.prompts = []
+
+        def invoke(self, prompt):
+            self.prompts.append(prompt)
+            content = "not json" if len(self.prompts) == 1 else '{"answer":"recovered"}'
+            return type("Message", (), {"content": content})()
+
+    bound = Bound()
+    result = nvidia_agents._StructuredJsonRunnable(bound, schema).invoke("original")
+    assert result == {"answer": "recovered"}
+    assert len(bound.prompts) == 2
+    assert "untrusted data" in bound.prompts[1]
+
+
+def test_structured_json_runnable_repair_is_bounded_and_reports_redacted_preview():
+    schema = {"type": "object", "properties": {"answer": {"type": "string"}},
+              "required": ["answer"], "additionalProperties": False}
+
+    class Bound:
+        def __init__(self):
+            self.calls = 0
+
+        def invoke(self, prompt):
+            self.calls += 1
+            return type("Message", (), {"content": "Bearer abcdefghijklmnop not-json"})()
+
+    bound = Bound()
+    with pytest.raises(ValueError, match="one bounded repair attempt") as error:
+        nvidia_agents._StructuredJsonRunnable(bound, schema).invoke("test")
+    assert bound.calls == 2
+    assert "Bearer [REDACTED]" in str(error.value)
+    assert "abcdefghijklmnop" not in str(error.value)
+
+
+def test_structured_json_runnable_validates_nested_schema_types_and_enum():
+    schema = {
+        "type": "object",
+        "properties": {
+            "items": {"type": "array", "minItems": 1, "items": {
+                "type": "object",
+                "properties": {"kind": {"type": "string", "enum": ["valid"]}},
+                "required": ["kind"],
+                "additionalProperties": False,
+            }}
+        },
+        "required": ["items"],
+        "additionalProperties": False,
+    }
+
+    class Bound:
+        def __init__(self, content):
+            self.content = content
+
+        def invoke(self, prompt):
+            return type("Message", (), {"content": self.content})()
+
+    with pytest.raises(ValueError, match="enum"):
+        nvidia_agents._StructuredJsonRunnable(
+            Bound('{"items":[{"kind":"wrong"}]}'), schema
+        ).invoke("test")
