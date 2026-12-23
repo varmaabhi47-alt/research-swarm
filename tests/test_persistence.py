@@ -186,12 +186,14 @@ def test_delete_thread_removes_checkpoints_and_writes_atomically(sqlite_backed_s
 
 def test_batch_rolls_back_all_statements_on_failure(sqlite_backed_saver):
     saver = sqlite_backed_saver
-    with pytest.raises(Exception):
+    with pytest.raises(sqlite3.OperationalError):
         saver._query_batch(
             [
                 (
-                    "INSERT INTO swarm_missions "
-                    "(mission_id,status,input_json,created_at,updated_at) VALUES (?,?,?,?,?)",
+                    (
+                        "INSERT INTO swarm_missions "
+                        "(mission_id,status,input_json,created_at,updated_at) VALUES (?,?,?,?,?)"
+                    ),
                     ("atomic-test", "queued", "{}", 1, 1),
                 ),
                 ("INSERT INTO table_that_does_not_exist (id) VALUES (?)", ("x",)),
