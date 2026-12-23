@@ -7,9 +7,12 @@ class FakeStore:
     def __init__(self):
         self.events = []
 
-    def append_event(self, mission_id, event_type, payload):
-        self.events.append((mission_id, event_type, payload))
+    def append_event(self, mission_id, event_type, payload, **lease):
+        self.events.append((mission_id, event_type, payload, lease))
         return {"mission_id": mission_id}
+
+    def get_mission(self, mission_id):
+        return self.mission
 
 
 class FakeContainer:
@@ -19,6 +22,7 @@ class FakeContainer:
         self.attrs = {"State": {"Status": "exited"}}
         self.stopped = False
         self.removed = False
+        self.labels = {}
 
     def stop(self, timeout=0):
         self.stopped = True
@@ -35,6 +39,9 @@ class FakeContainers:
     def run(self, **kwargs):
         self.kwargs = kwargs
         return self.container
+
+    def list(self, **kwargs):
+        return [self.container]
 
 
 class FakeDocker:
@@ -143,3 +150,54 @@ def test_cleanup_stops_and_removes_container():
     assert container.stopped is True
     assert container.removed is True
     assert store.events[-1][1] == "worker_cancelled"
+
+
+def test_reconcile_orphan_removes_container_after_lease_changes():
+    store = FakeStore()
+    docker = FakeDocker()
+    token = "old-lease-token"
+    import hashlib
+
+    docker.containers.container.labels = {
+        "research-swarm.managed": "true",
+        "research-swarm.mission": "mission-1",
+        "research-swarm.lease-owner": "worker-old",
+        "research-swarm.lease-token-sha256": hashlib.sha256(token.encode()).hexdigest(),
+    }
+    store.mission = {
+        "status": "running",
+        "lease_owner": "worker-new",
+        "lease_token": "new-lease-token",
+        "lease_expires_at": 500,
+    }
+    supervisor = DockerWorkerSupervisor(store=store, docker_client=docker)
+
+    removed = supervisor.reconcile_orphans(now=400)
+
+    assert removed == ["container-123"]
+    assert docker.containers.container.stopped is True
+    assert docker.containers.container.removed is True
+
+
+def test_reconcile_keeps_container_with_matching_live_lease():
+    store = FakeStore()
+    docker = FakeDocker()
+    token = "current-lease-token"
+    import hashlib
+
+    docker.containers.container.labels = {
+        "research-swarm.managed": "true",
+        "research-swarm.mission": "mission-1",
+        "research-swarm.lease-owner": "worker-current",
+        "research-swarm.lease-token-sha256": hashlib.sha256(token.encode()).hexdigest(),
+    }
+    store.mission = {
+        "status": "running",
+        "lease_owner": "worker-current",
+        "lease_token": token,
+        "lease_expires_at": 500,
+    }
+    supervisor = DockerWorkerSupervisor(store=store, docker_client=docker)
+
+    assert supervisor.reconcile_orphans(now=400) == []
+    assert docker.containers.container.removed is False
