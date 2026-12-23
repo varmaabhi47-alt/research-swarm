@@ -16,6 +16,7 @@ def store():
     connection.row_factory = sqlite3.Row
     lock = threading.Lock()
     connection.executescript(Path("migrations/0001_runtime.sql").read_text(encoding="utf-8"))
+    connection.executescript(Path("migrations/0002_mission_runtime.sql").read_text(encoding="utf-8"))
     db = D1CheckpointSaver("token", "account", "database")
 
     def query(sql, params=()):
