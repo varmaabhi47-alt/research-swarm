@@ -1,0 +1,315 @@
+"""Real per-assignment OpenHands and Browser Use runtime dispatcher."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import tempfile
+import threading
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from research_swarm.egress_gateway import EgressGateway
+from research_swarm.runtime_policy import validate_browser_url
+from research_swarm.runtime_supervisor import DockerWorkerSupervisor, WorkerSpec
+
+_SAFE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
+
+
+def _event_text(event: Any) -> str:
+    action = getattr(event, "action", None)
+    for value in (
+        getattr(action, "message", None),
+        getattr(action, "final_thought", None),
+        getattr(event, "message", None),
+    ):
+        if isinstance(value, str) and value.strip():
+            return value[:4000]
+    message = getattr(event, "llm_message", None)
+    content = getattr(message, "content", None)
+    if isinstance(content, str):
+        return content[:4000]
+    if isinstance(content, list):
+        return " ".join(
+            part.text for part in content if isinstance(getattr(part, "text", None), str)
+        )[:4000]
+    return type(event).__name__
+
+
+class DockerAssignmentDispatcher:
+    """One OpenHands DockerWorkspace or Browser Use container per graph assignment."""
+
+    def __init__(
+        self,
+        *,
+        supervisor: DockerWorkerSupervisor,
+        browser_image: str,
+        squid_image: str,
+        openhands_server_image: str,
+        workspace_root: str,
+        browser_timeout: int = 600,
+    ) -> None:
+        for image, name in (
+            (browser_image, "Browser Use"),
+            (squid_image, "Squid"),
+            (openhands_server_image, "OpenHands Agent Server"),
+        ):
+            if not image or ("@sha256:" not in image and not image.startswith("sha256:")):
+                raise ValueError(f"{name} image must be pinned by immutable digest")
+        root = Path(workspace_root).resolve()
+        root.mkdir(parents=True, exist_ok=True)
+        self.workspace_root = root
+        self.supervisor = supervisor
+        self.browser_image = browser_image
+        self.squid_image = squid_image
+        self.openhands_server_image = openhands_server_image
+        self.browser_timeout = browser_timeout
+        self._active_lease: tuple[str, str, str] | None = None
+
+    def bind_lease(self, mission_id: str, worker_id: str, lease_token: str) -> None:
+        self._active_lease = (mission_id, worker_id, lease_token)
+        self.supervisor.lease_owner = worker_id
+        self.supervisor.lease_token = lease_token
+
+    def unbind_lease(self) -> None:
+        self._active_lease = None
+        self.supervisor.lease_owner = None
+        self.supervisor.lease_token = None
+
+    def __call__(
+        self,
+        mission_id: str,
+        assignment_id: str,
+        specialist: str,
+        runtime: str,
+        objective: str,
+        assignment: dict[str, Any],
+    ) -> dict[str, Any]:
+        if not _SAFE.fullmatch(assignment_id):
+            raise ValueError("Invalid assignment identifier")
+        if not self._active_lease or self._active_lease[0] != mission_id:
+            raise RuntimeError("Assignment dispatch requires the active mission lease")
+        self.supervisor._emit(mission_id, "worker_starting", {
+            "assignment_id": assignment_id,
+            "specialist": specialist,
+            "runtime": runtime,
+        })
+        if runtime == "openhands":
+            return self._run_openhands(mission_id, assignment_id, objective)
+        if runtime == "browser_use":
+            return self._run_browser(mission_id, assignment_id, objective, assignment)
+        raise ValueError(f"Unsupported worker runtime: {runtime}")
+
+    def _run_openhands(
+        self, mission_id: str, assignment_id: str, objective: str
+    ) -> dict[str, Any]:
+        try:
+            from openhands.sdk import Conversation
+            from openhands.workspace import DockerWorkspace
+        except ImportError as exc:
+            raise RuntimeError(
+                "OpenHands Docker dispatch requires the Python 3.12 coding-runtime extra"
+            ) from exc
+        from research_swarm.coding_runtime import create_coding_agent
+
+        client = self.supervisor._docker()
+        network = client.networks.create(
+            name=f"rs-code-{assignment_id[:12]}",
+            driver="bridge",
+            internal=True,
+            labels={
+                "research-swarm.managed": "true",
+                "research-swarm.assignment": assignment_id,
+                "research-swarm.kind": "openhands-network",
+            },
+        )
+        workspace_path = Path(tempfile.mkdtemp(
+            prefix=f"rs-{assignment_id[:10]}-", dir=self.workspace_root
+        ))
+        conversation = None
+        event_count = 0
+
+        def on_event(event: Any) -> None:
+            nonlocal event_count
+            event_count += 1
+            container_id = getattr(workspace, "_container_id", None) or assignment_id
+            self.supervisor.record_event(
+                mission_id,
+                assignment_id,
+                str(container_id),
+                {"kind": "openhands_" + type(event).__name__, "message": _event_text(event)},
+            )
+
+        try:
+            self.supervisor.record_event(
+                mission_id, assignment_id, assignment_id,
+                {"kind": "openhands_container_starting", "message": "Provisioning OpenHands DockerWorkspace"},
+            )
+            with DockerWorkspace(
+                server_image=self.openhands_server_image,
+                network=network.name,
+                volumes=[f"{workspace_path}:/workspace"],
+                detach_logs=False,
+            ) as workspace:
+                agent = create_coding_agent()
+                conversation = Conversation(
+                    agent=agent,
+                    workspace=workspace,
+                    callbacks=[on_event],
+                    max_iteration_per_run=40,
+                )
+                conversation.send_message(
+                    objective
+                    + "\nReturn a concise final report. Separate observed evidence from "
+                    + "assumptions; never invent citations or claim unperformed work."
+                )
+                conversation.run()
+                status = str(getattr(conversation.state.execution_status, "value", "unknown"))
+                if status != "finished":
+                    raise RuntimeError(f"OpenHands ended in non-success state: {status}")
+                events = list(conversation.state.events)
+                final_text = next(
+                    (
+                        _event_text(event)
+                        for event in reversed(events)
+                        if getattr(event, "source", None) == "agent"
+                    ),
+                    "",
+                )
+                if not final_text:
+                    raise RuntimeError("OpenHands finished without a final agent response")
+                try:
+                    report = json.loads(final_text)
+                except json.JSONDecodeError:
+                    report = {
+                        "summary": final_text,
+                        "findings": [],
+                        "evidence": [],
+                        "uncertainties": ["Final report was not structured JSON."],
+                    }
+                if not isinstance(report, dict):
+                    raise TypeError("OpenHands final report must be a JSON object")
+                report.setdefault("summary", final_text[:4000])
+                report.setdefault("findings", [])
+                report.setdefault("evidence", [])
+                report.setdefault("uncertainties", [])
+                self.supervisor.record_event(
+                    mission_id, assignment_id, str(workspace._container_id or assignment_id),
+                    {"kind": "openhands_completed", "message": f"Completed with {event_count} lifecycle events"},
+                )
+                return report
+        except Exception as exc:
+            self.supervisor.record_event(
+                mission_id, assignment_id, assignment_id,
+                {"kind": "openhands_failed", "message": f"{type(exc).__name__}: {str(exc)[:800]}"},
+            )
+            raise
+        finally:
+            if conversation is not None:
+                try:
+                    conversation.close()
+                except Exception:
+                    pass
+            network.remove()
+            for child in workspace_path.iterdir():
+                if child.is_file() or child.is_symlink():
+                    child.unlink(missing_ok=True)
+                elif child.is_dir():
+                    import shutil
+                    shutil.rmtree(child, ignore_errors=True)
+            workspace_path.rmdir()
+
+    def _run_browser(
+        self,
+        mission_id: str,
+        assignment_id: str,
+        objective: str,
+        assignment: dict[str, Any],
+    ) -> dict[str, Any]:
+        start_url = assignment.get("start_url")
+        domains = assignment.get("allowed_domains")
+        if not isinstance(start_url, str) or not isinstance(domains, list) or not domains:
+            raise ValueError("Browser assignments require start_url and allowed_domains")
+        allowed_domains = tuple(str(domain) for domain in domains)
+        validate_browser_url(start_url, allowed_domains)
+        model_base = os.getenv("OPENHANDS_BASE_URL") or os.getenv("NVIDIA_BASE_URL")
+        model_host = urlsplit(model_base).hostname if model_base else "api.openai.com"
+        proxy_domains = tuple(dict.fromkeys((*allowed_domains, model_host)))
+        session = EgressGateway(self.supervisor._docker(), self.squid_image).open(
+            assignment_id, proxy_domains
+        )
+        container = None
+        stop_events = threading.Event()
+        event_thread: threading.Thread | None = None
+        try:
+            env = {
+                "RS_WORKER_PAYLOAD": json.dumps({
+                    "task": objective,
+                    "start_url": start_url,
+                    "allowed_domains": allowed_domains,
+                }, separators=(",", ":")),
+                "HTTP_PROXY": session.proxy_url,
+                "HTTPS_PROXY": session.proxy_url,
+                "http_proxy": session.proxy_url,
+                "https_proxy": session.proxy_url,
+                "NO_PROXY": "egress-proxy,localhost,127.0.0.1",
+                "no_proxy": "egress-proxy,localhost,127.0.0.1",
+                "HOME": "/tmp",
+            }
+            for key in (
+                "OPENHANDS_API_KEY", "NVIDIA_API_KEY", "OPENHANDS_MODEL",
+                "OPENHANDS_BASE_URL", "NVIDIA_BASE_URL",
+            ):
+                if os.getenv(key):
+                    env[key] = os.environ[key]
+            spec = WorkerSpec(
+                mission_id=mission_id,
+                assignment_id=assignment_id,
+                kind="browser",
+                image=self.browser_image,
+                egress_network=session.network.name,
+                runtime_seconds=self.browser_timeout,
+                command=("python", "-m", "research_swarm.worker_entrypoint"),
+            )
+            container = self.supervisor.provision(spec, env=env)
+            event_thread = threading.Thread(
+                target=self.supervisor.stream_worker_events,
+                kwargs={
+                    "mission_id": mission_id,
+                    "assignment_id": assignment_id,
+                    "worker_id": container.id,
+                    "container": container,
+                    "stop_event": stop_events,
+                },
+                name=f"browser-events-{assignment_id}",
+                daemon=True,
+            )
+            event_thread.start()
+            result = self.supervisor.wait_and_cleanup(
+                container, mission_id=mission_id,
+                assignment_id=assignment_id, timeout=self.browser_timeout,
+            )
+            logs = result.get("logs", "")
+            if result.get("exit_code") != 0:
+                raise RuntimeError(
+                    f"Browser Use worker failed (exit={result.get('exit_code')}): {logs[-2000:]}"
+                )
+            for line in logs.splitlines():
+                if line.startswith("RESEARCH_SWARM_RESULT:"):
+                    report = json.loads(line[len("RESEARCH_SWARM_RESULT:"):])
+                    text = report.get("result")
+                    if not isinstance(text, str) or not text.strip():
+                        raise RuntimeError("Browser Use worker returned an empty result")
+                    return {
+                        "summary": text[:4000],
+                        "findings": [text[:4000]],
+                        "evidence": [],
+                        "uncertainties": ["Browser output requires source-level verification."],
+                    }
+            raise RuntimeError("Browser Use worker exited without a structured result")
+        finally:
+            stop_events.set()
+            if event_thread is not None:
+                event_thread.join(timeout=5)
+            session.close()
