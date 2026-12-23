@@ -74,7 +74,7 @@ class EgressGateway:
         for chain, rule in (("INPUT", input_rule), ("DOCKER-USER", forward_rule)):
             try:
                 cls._iptables("-D", chain, *rule, check=False)
-            except (OSError, subprocess.SubprocessError):
+            except (OSError, subprocess.SubprocessError, RuntimeError):
                 continue
 
     @staticmethod
