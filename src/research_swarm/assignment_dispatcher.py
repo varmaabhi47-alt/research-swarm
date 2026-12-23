@@ -251,6 +251,7 @@ class DockerAssignmentDispatcher:
         event_thread: threading.Thread | None = None
         try:
             env = {
+                "RS_EGRESS_PROXY": session.proxy_url,
                 "RS_WORKER_PAYLOAD": json.dumps({
                     "task": objective,
                     "start_url": start_url,
