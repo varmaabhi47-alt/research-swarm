@@ -17,6 +17,10 @@ from research_swarm.egress_gateway import EgressGateway
 
 @pytest.mark.integration
 def test_openhands_docker_workspace_executes_and_has_no_network_or_host_bypass():
+    docker = pytest.importorskip("docker")
+    pytest.importorskip("openhands.workspace")
+    from openhands.workspace import DockerWorkspace
+
     image = os.environ.get("RS_OPENHANDS_TEST_IMAGE")
     if not image:
         pytest.skip("Set RS_OPENHANDS_TEST_IMAGE to an immutable Agent Server digest")
