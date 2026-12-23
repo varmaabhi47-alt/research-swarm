@@ -6,8 +6,6 @@ import os
 
 import pytest
 
-import docker as docker_sdk
-
 from research_swarm.assignment_dispatcher import _openhands_workspace
 from research_swarm.egress_gateway import EgressGateway
 
@@ -103,7 +101,7 @@ if not (direct_blocked and allowed_status == 200 and disallowed_blocked and priv
         for orphan in client.containers.list(all=True, filters={"name": "agent-server-"}):
             try:
                 orphan.remove(force=True, v=True)
-            except docker_sdk.errors.DockerException:
+            except docker.errors.DockerException:
                 pass
         session.close()
         client.close()
