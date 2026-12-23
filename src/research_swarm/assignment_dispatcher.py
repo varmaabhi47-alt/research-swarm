@@ -1,7 +1,6 @@
 """Real per-assignment OpenHands and Browser Use runtime dispatcher."""
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -44,6 +43,7 @@ def _event_text(event: Any) -> str:
 def _openhands_workspace(server_image: str, network: str, workspace_path: Path, proxy_url: str):
     """Use upstream DockerWorkspace with a hardened container and explicit model proxy."""
     import importlib
+
     from openhands.workspace import DockerWorkspace
 
     docker_module = importlib.import_module("openhands.workspace.docker.workspace")
