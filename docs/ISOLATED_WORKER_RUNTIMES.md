@@ -35,7 +35,7 @@ The trusted host also installs two scoped iptables rules for the worker bridge:
 
 Squid then permits only the assignment's exact allowed domains and the configured model API host. It denies private, loopback, link-local, carrier-grade NAT, reserved, and IPv6 local destinations after name resolution. This prevents a permitted hostname from being used to reach a private address through DNS rebinding. The browser's own domain restrictions are an additional navigation guard, not the network security boundary.
 
-OpenHands workspaces use a separate internal-only Docker network with the same host/forwarding firewall rules and no proxy gateway. Model requests are made by the coordinator; the coding sandbox itself has no outbound network.
+OpenHands Agent Server workspaces use a separate per-assignment internal-only Docker network with the same host/forwarding firewall rules. A Squid gateway is attached to that network and allows only the configured HTTPS model API hostname. The SDK's upstream DockerWorkspace remains responsible for the remote Agent Server lifecycle; a narrow adapter adds read-only-rootfs, dropped capabilities, no-new-privileges, resource limits, and proxy-only environment settings. Coding commands therefore have no direct Internet route and can reach only the explicitly allowlisted model endpoint through Squid.
 
 **Fail closed:** isolated dispatch requires Linux Docker Engine, the `iptables` executable, the Docker `DOCKER-USER` chain, and root or passwordless sudo for narrowly scoped firewall rules. If the host cannot install these rules, the gateway does not start. Do not run this mode on a host where Docker firewall policy is unavailable.
 
@@ -43,7 +43,7 @@ OpenHands workspaces use a separate internal-only Docker network with the same h
 
 - The mission worker binds the active D1 lease to the dispatcher before graph execution.
 - Browser worker stdout progress records are streamed while the container is running and persisted through the supervisor.
-- OpenHands SDK Conversation callbacks are persisted through the same lease-fenced D1 event path.
+- OpenHands SDK Conversation callbacks are persisted through the same lease-fenced D1 event path. Its Agent Server runs on an internal network and receives a proxy URL whose Squid ACL permits only the configured model endpoint.
 - Start, progress, completion, timeout, failure, and cleanup events are recorded. Worker log tails are returned to the local dispatcher but are not copied into D1 events.
 - Event messages redact common provider/API-key and bearer-token formats.
 - On worker startup, the supervisor reconciles containers and internal networks against the current D1 lease. It also removes stale host firewall rules for abandoned networks.
