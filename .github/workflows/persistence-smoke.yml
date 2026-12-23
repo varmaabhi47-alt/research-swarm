@@ -1,6 +1,8 @@
 name: D1 persistence smoke test
 
 on:
+  push:
+    branches: [feat/cloudflare-d1-persistence]
   workflow_dispatch:
 
 permissions:
