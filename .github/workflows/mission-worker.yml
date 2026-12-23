@@ -77,7 +77,7 @@ jobs:
         run: |
           getent group docker
           sudo useradd --system --no-create-home --shell /usr/sbin/nologin --groups docker rs-coordinator || true
-          printf 'rs-coordinator ALL=(root) NOPASSWD: /usr/sbin/iptables *, /usr/sbin/ip6tables *\\n' | sudo tee /etc/sudoers.d/research-swarm-coordinator
+          printf 'rs-coordinator ALL=(root) NOPASSWD: /usr/sbin/iptables *, /usr/sbin/ip6tables *\n' | sudo tee /etc/sudoers.d/research-swarm-coordinator
           sudo chmod 0440 /etc/sudoers.d/research-swarm-coordinator
           sudo visudo -cf /etc/sudoers.d/research-swarm-coordinator
           sudo mkdir -p "$RS_WORKSPACE_ROOT"
