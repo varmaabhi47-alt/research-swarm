@@ -52,21 +52,51 @@ class MissionStore:
         )
         return rows[0] if rows else None
 
+    @staticmethod
+    def _valid_task_predicate(column: str = "input_json") -> str:
+        """Return a SQLite-safe predicate for an object with a non-empty task."""
+        return (
+            f"CASE WHEN json_valid({column}) THEN "
+            f"CASE WHEN json_type({column})='object' THEN "
+            f"CASE WHEN json_type({column}, '$.task')='text' THEN "
+            f"length(trim(json_extract({column}, '$.task')))>0 ELSE 0 END "
+            f"ELSE 0 END ELSE 0 END"
+        )
+
+    def quarantine_malformed_missions(self, *, now: int | None = None) -> int:
+        """Fail malformed queued/expired missions so they cannot poison the queue."""
+        timestamp = self._now(now)
+        valid_task = self._valid_task_predicate()
+        rows = self.db._query(
+            "UPDATE swarm_missions SET status='failed', "
+            "error='Quarantined: input_json must contain a non-empty task string.', "
+            "lease_owner=NULL, lease_token=NULL, lease_expires_at=NULL, "
+            "version=version+1, updated_at=? "
+            "WHERE (status='queued' OR (status='running' AND lease_expires_at<=?)) "
+            f"AND NOT ({valid_task}) RETURNING mission_id",
+            (timestamp, timestamp),
+        )
+        return len(rows)
+
     def claim_next(self, worker_id: str, *, lease_seconds: int = 60,
                    now: int | None = None) -> dict[str, Any] | None:
         if not worker_id or lease_seconds <= 0:
             raise ValueError("worker_id and a positive lease_seconds are required")
         timestamp = self._now(now)
+        self.quarantine_malformed_missions(now=timestamp)
         lease_token = secrets.token_urlsafe(32)
+        valid_task = self._valid_task_predicate()
         rows = self.db._query(
             "UPDATE swarm_missions SET status='running', lease_owner=?, lease_token=?, "
             "lease_expires_at=?, version=version+1, updated_at=? "
             "WHERE mission_id=(SELECT mission_id FROM swarm_missions "
-            "WHERE status='queued' OR (status='running' AND lease_expires_at<=?) "
+            "WHERE (status='queued' OR (status='running' AND lease_expires_at<=?)) "
+            f"AND ({valid_task})=1 "
             "ORDER BY created_at, mission_id LIMIT 1) "
             "AND (status='queued' OR (status='running' AND lease_expires_at<=?)) "
-            "RETURNING *",
-            (worker_id, lease_token, timestamp + lease_seconds, timestamp, timestamp, timestamp),
+            f"AND ({valid_task})=1 RETURNING *",
+            (worker_id, lease_token, timestamp + lease_seconds, timestamp,
+             timestamp, timestamp),
         )
         return rows[0] if rows else None
 
@@ -77,10 +107,11 @@ class MissionStore:
             raise ValueError("worker_id and a positive lease_seconds are required")
         timestamp = self._now(now)
         lease_token = secrets.token_urlsafe(32)
+        valid_task = self._valid_task_predicate()
         rows = self.db._query(
             "UPDATE swarm_missions SET status='running', lease_owner=?, lease_token=?, "
             "lease_expires_at=?, version=version+1, updated_at=? "
-            "WHERE mission_id=? AND (status='queued' OR "
+            f"WHERE mission_id=? AND ({valid_task})=1 AND (status='queued' OR "
             "(status='running' AND lease_expires_at<=?)) RETURNING *",
             (worker_id, lease_token, timestamp + lease_seconds, timestamp, mission_id, timestamp),
         )

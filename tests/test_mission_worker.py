@@ -111,8 +111,9 @@ def test_worker_rejects_invalid_mission_payload():
         result = MissionWorker(
             store=store, graph=FakeGraph(), worker_id="worker-a"
         ).run_once()
-        assert result["status"] == "failed"
-        assert "non-empty 'task'" in result["error"]
+        assert result is None
+        assert store.get_mission("m1")["status"] == "failed"
+        assert "Quarantined" in store.get_mission("m1")["error"]
     finally:
         connection.close()
 
@@ -218,3 +219,45 @@ def test_unprivileged_coordinator_receives_required_runtime_environment():
         "PYTHONUNBUFFERED",
     ):
         assert f'{variable}="${variable}"' in process_step
+
+
+def test_worker_quarantines_bad_queue_entries_and_processes_next_valid_mission():
+    store, connection = build_store()
+    try:
+        store.create_mission("legacy-poison", {"kind": "smoke"})
+        store.create_mission("valid-next", {"task": "research battery recycling"})
+        graph = FakeGraph()
+
+        result = MissionWorker(
+            store=store, graph=graph, worker_id="worker-a"
+        ).run_once()
+
+        assert result["mission_id"] == "valid-next"
+        assert result["status"] == "completed"
+        assert graph.calls == [("valid-next", "research battery recycling")]
+        bad = store.get_mission("legacy-poison")
+        assert bad["status"] == "failed"
+        assert "Quarantined" in bad["error"]
+        assert store.get_mission("valid-next")["status"] == "completed"
+    finally:
+        connection.close()
+
+
+def test_worker_quarantines_expired_malformed_running_mission():
+    store, connection = build_store()
+    try:
+        store.create_mission("expired-poison", {"task": "temporary valid task"})
+        store.claim_mission("expired-poison", "old-worker", lease_seconds=1)
+        store.db._query(
+            "UPDATE swarm_missions SET input_json=?, lease_expires_at=0 WHERE mission_id=?",
+            ('{"kind":"smoke"}', "expired-poison"),
+        )
+        store.create_mission("valid-next", {"task": "valid"})
+        result = MissionWorker(
+            store=store, graph=FakeGraph(), worker_id="worker-new"
+        ).run_once()
+        assert result["mission_id"] == "valid-next"
+        assert store.get_mission("expired-poison")["status"] == "failed"
+        assert store.get_mission("expired-poison")["lease_token"] is None
+    finally:
+        connection.close()
