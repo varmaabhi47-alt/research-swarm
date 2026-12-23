@@ -52,7 +52,7 @@ class FakeContainer:
         self.attrs = {
             "HostConfig": {
                 "NetworkMode": "rs-code-test",
-                "ReadonlyRootfs": True,
+                "ReadonlyRootfs": False,
                 "CapDrop": ["ALL"],
                 "SecurityOpt": ["no-new-privileges:true"],
             },
