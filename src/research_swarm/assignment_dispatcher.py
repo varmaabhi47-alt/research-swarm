@@ -158,7 +158,6 @@ class DockerAssignmentDispatcher:
     ) -> dict[str, Any]:
         try:
             from openhands.sdk import Conversation
-            from openhands.workspace import DockerWorkspace
         except ImportError as exc:
             raise RuntimeError(
                 "OpenHands Docker dispatch requires the Python 3.12 coding-runtime extra"
@@ -183,10 +182,14 @@ class DockerAssignmentDispatcher:
             resource_kind="openhands-egress-network",
         )
         network = session.network
-        workspace_path = Path(tempfile.mkdtemp(
-            prefix=f"rs-{assignment_id[:10]}-", dir=self.workspace_root
-        ))
-        workspace_path.chmod(0o777)
+        try:
+            workspace_path = Path(tempfile.mkdtemp(
+                prefix=f"rs-{assignment_id[:10]}-", dir=self.workspace_root
+            ))
+            workspace_path.chmod(0o777)
+        except Exception:
+            session.close()
+            raise
         conversation = None
         workspace = None
         event_count = 0

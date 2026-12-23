@@ -127,8 +127,9 @@ def test_openhands_lifecycle_callbacks_are_persisted_with_active_d1_lease(
     monkeypatch.setattr(openhands.sdk, "Conversation", FakeConversation)
     monkeypatch.setattr(openhands.workspace, "DockerWorkspace", FakeWorkspace)
     monkeypatch.setattr(research_swarm.coding_runtime, "create_coding_agent", lambda: object())
-    monkeypatch.setattr(EgressGateway, "_install_host_firewall", lambda *args: None)
-    monkeypatch.setattr(EgressGateway, "_remove_host_firewall", lambda *args: None)
+    fake_network = Network()
+    fake_session = SimpleNamespace(network=fake_network, close=lambda: None)
+    monkeypatch.setattr(EgressGateway, "open", lambda *args, **kwargs: fake_session)
 
     store = Store()
     client = DockerClient()
