@@ -8,7 +8,6 @@ from pathlib import Path
 
 import pytest
 
-docker = pytest.importorskip("docker")
 from research_swarm.egress_gateway import EgressGateway
 
 
