@@ -87,9 +87,9 @@ class D1CheckpointSaver(BaseCheckpointSaver):
         if mission_id != thread_id:
             raise RuntimeError("Checkpoint thread does not match active mission lease.")
         return (
-            "EXISTS (SELECT 1 FROM swarm_missions WHERE mission_id=? "
+            ("EXISTS (SELECT 1 FROM swarm_missions WHERE mission_id=? "
             "AND status='running' AND lease_owner=? AND lease_token=? "
-            "AND lease_expires_at>?)",
+            "AND lease_expires_at>?)"),
             (mission_id, worker_id, lease_token, int(time.time())),
         )
 
