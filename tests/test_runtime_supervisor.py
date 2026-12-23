@@ -41,7 +41,8 @@ class FakeContainers:
         return self.container
 
     def list(self, **kwargs):
-        if kwargs.get("filters", {}).get("label"):
+        label_filter = kwargs.get("filters", {}).get("label")
+        if isinstance(label_filter, list):
             gateway = FakeContainer()
             gateway.id = "gateway-123"
             return [gateway]
