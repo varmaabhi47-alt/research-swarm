@@ -6,6 +6,7 @@ network request; inference occurs only when the returned model is invoked.
 """
 
 from dataclasses import dataclass
+
 import os
 
 
