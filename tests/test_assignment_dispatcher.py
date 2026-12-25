@@ -149,6 +149,7 @@ def test_openhands_docker_subprocess_receives_session_key_even_with_stale_env(
 ):
     pytest.importorskip("openhands.workspace")
     import importlib
+
     import openhands.workspace
 
     docker_module = importlib.import_module("openhands.workspace.docker.workspace")
@@ -157,7 +158,6 @@ def test_openhands_docker_subprocess_receives_session_key_even_with_stale_env(
     def capture_docker(command, process_env):
         captured["command"] = list(command)
         captured["env"] = dict(process_env)
-        return None
 
     class FakeDockerWorkspace:
         def _wait_for_health(self, *, timeout):
