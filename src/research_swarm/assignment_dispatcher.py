@@ -44,9 +44,9 @@ def _container_failure_details(container: Any, error: Exception) -> str:
         )
     except Exception as log_error:  # noqa: BLE001
         logs = f"Container logs unavailable: {type(log_error).__name__}"
-    logs = re.sub(r"(?i)\\bBearer\\s+[^\\s,;]+", "Bearer [REDACTED]", logs)
-    logs = re.sub(r"\bnvapi-[A-Za-z0-9_-]{12,}\\b", "[REDACTED]", logs)
-    logs = re.sub(r"\bsk-[A-Za-z0-9_-]{12,}\\b", "[REDACTED]", logs)
+    logs = re.sub(r"(?i)\bBearer\s+[^\s,;]+", "Bearer [REDACTED]", logs)
+    logs = re.sub(r"\bnvapi-[A-Za-z0-9_-]{12,}\b", "[REDACTED]", logs)
+    logs = re.sub(r"\bsk-[A-Za-z0-9_-]{12,}\b", "[REDACTED]", logs)
     logs = logs[-4000:]
     status = str(state.get("Status", "unknown"))[:40]
     exit_code = state.get("ExitCode", "unknown")
