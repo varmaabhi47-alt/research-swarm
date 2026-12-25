@@ -122,6 +122,36 @@ class FakeConversation:
         self.closed = True
 
 
+def test_openhands_docker_run_keeps_failed_container_for_diagnostics():
+    from research_swarm.assignment_dispatcher import _without_docker_auto_remove
+
+    command = ["docker", "run", "-d", "--rm", "--name", "agent-server", "image"]
+    assert _without_docker_auto_remove(command) == [
+        "docker", "run", "-d", "--name", "agent-server", "image"
+    ]
+
+
+def test_openhands_startup_diagnostics_capture_exit_state_and_redact_secrets():
+    from research_swarm.assignment_dispatcher import _container_failure_details
+
+    class FailedContainer:
+        def __init__(self):
+            self.attrs = {"State": {"Status": "exited", "ExitCode": 137}}
+
+        def reload(self):
+            return None
+
+        def logs(self, **kwargs):
+            return b"startup failed Bearer super-secret nvapi-123456789012345678"
+
+    details = _container_failure_details(FailedContainer(), RuntimeError("health timeout"))
+    assert "container_status=exited" in details
+    assert "exit_code=137" in details
+    assert "startup failed" in details
+    assert "super-secret" not in details
+    assert "nvapi-" not in details
+
+
 def test_openhands_lifecycle_callbacks_are_persisted_with_active_d1_lease(
     monkeypatch, tmp_path
 ):

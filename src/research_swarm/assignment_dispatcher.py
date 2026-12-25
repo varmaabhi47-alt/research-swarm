@@ -23,6 +23,39 @@ logger = logging.getLogger(__name__)
 _OPENHANDS_WORKSPACE_START_LOCK = threading.Lock()
 
 
+def _without_docker_auto_remove(command: list[str]) -> list[str]:
+    """Keep failed OpenHands containers available long enough to collect exit state and logs."""
+    return [argument for argument in command if argument != "--rm"]
+
+
+def _container_failure_details(container: Any, error: Exception) -> str:
+    """Return bounded, credential-redacted diagnostics before the container is removed."""
+    try:
+        container.reload()
+        state = container.attrs.get("State", {})
+    except Exception:  # noqa: BLE001
+        state = {}
+    try:
+        raw_logs = container.logs(stdout=True, stderr=True, tail=120)
+        logs = (
+            raw_logs.decode("utf-8", errors="replace")
+            if isinstance(raw_logs, bytes)
+            else str(raw_logs)
+        )
+    except Exception as log_error:  # noqa: BLE001
+        logs = f"Container logs unavailable: {type(log_error).__name__}"
+    logs = re.sub(r"(?i)\bBearer\s+[^\s,;]+", "Bearer [REDACTED]", logs)
+    logs = re.sub(r"\bnvapi-[A-Za-z0-9_-]{12,}\b", "[REDACTED]", logs)
+    logs = re.sub(r"\bsk-[A-Za-z0-9_-]{12,}\b", "[REDACTED]", logs)
+    logs = logs[-4000:]
+    status = str(state.get("Status", "unknown"))[:40]
+    exit_code = state.get("ExitCode", "unknown")
+    return (
+        f"{type(error).__name__}: {str(error)[:500]}; "
+        f"container_status={status}; exit_code={exit_code}; logs={logs}"
+    )
+
+
 def _event_text(event: Any) -> str:
     action = getattr(event, "action", None)
     for value in (
@@ -78,6 +111,9 @@ def _openhands_workspace(
         def secure_run_docker(command, process_env):
             command = list(command)
             if command[:2] == ["docker", "run"]:
+                # DockerWorkspace defaults to --rm. That destroys crash logs
+                # before its health-check loop can inspect a failed Agent Server.
+                command = _without_docker_auto_remove(command)
                 # An internal-only bridge has no default gateway, so Docker's
                 # published-port mapping is accepted but not reachable.
                 # Connect from the coordinator to the worker's private IP.
@@ -119,7 +155,19 @@ def _openhands_workspace(
                     "OpenHands container has no IPv4 address on its internal egress network"
                 )
             object.__setattr__(self, "host", f"http://{container_ip}:8000")
-            return original_wait_for_health(self, timeout=timeout)
+            try:
+                return original_wait_for_health(self, timeout=timeout)
+            except Exception as exc:
+                # Preserve the real startup failure before DockerWorkspace's
+                # constructor unwinds and its temporary resources are cleaned.
+                details = _container_failure_details(container, exc)
+                try:
+                    container.remove(force=True, v=True)
+                except Exception as cleanup_error:  # noqa: BLE001
+                    logger.debug("Failed to remove unhealthy OpenHands container: %s", cleanup_error)
+                raise RuntimeError(
+                    f"OpenHands Agent Server health check failed: {details}"
+                ) from exc
 
         docker_module._run_docker = secure_run_docker
         docker_module.DockerWorkspace._wait_for_health = wait_for_internal_container
@@ -388,6 +436,14 @@ class DockerAssignmentDispatcher:
                     conversation.close()
                 except Exception as exc:  # noqa: BLE001
                     logger.debug("OpenHands conversation close failed: %s", exc)
+            if workspace is not None:
+                container_id = getattr(workspace, "_container_id", None)
+                if container_id:
+                    try:
+                        client.containers.get(container_id).remove(force=True, v=True)
+                    except Exception as exc:  # noqa: BLE001
+                        # DockerWorkspace may already have removed the container.
+                        logger.debug("OpenHands container cleanup failed: %s", exc)
             try:
                 session.close()
             except Exception as exc:  # noqa: BLE001
