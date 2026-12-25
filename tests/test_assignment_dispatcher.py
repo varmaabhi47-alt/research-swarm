@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -120,6 +121,24 @@ class FakeConversation:
 
     def close(self):
         self.closed = True
+
+
+def test_openhands_session_key_is_exported_for_docker_and_restored(monkeypatch):
+    from research_swarm.assignment_dispatcher import _openhands_session_key
+
+    monkeypatch.delenv("OH_SESSION_API_KEYS_0", raising=False)
+    monkeypatch.setenv("SESSION_API_KEY", "provided-session-secret")
+    key, previous = _openhands_session_key()
+    assert key == "provided-session-secret"
+    assert previous is None
+    assert os.environ["OH_SESSION_API_KEYS_0"] == key
+
+    monkeypatch.delenv("SESSION_API_KEY", raising=False)
+    monkeypatch.setenv("OH_SESSION_API_KEYS_0", "existing-session-secret")
+    key, previous = _openhands_session_key()
+    assert key == "existing-session-secret"
+    assert previous == "provided-session-secret"
+    assert os.environ["OH_SESSION_API_KEYS_0"] == key
 
 
 def test_openhands_docker_run_keeps_failed_container_for_diagnostics():
