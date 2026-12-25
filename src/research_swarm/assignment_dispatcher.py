@@ -76,6 +76,14 @@ def _event_text(event: Any) -> str:
     return type(event).__name__
 
 
+
+def _openhands_session_key() -> tuple[str, str | None]:
+    """Export the session key DockerWorkspace passes through to its container."""
+    previous = os.environ.get("OH_SESSION_API_KEYS_0")
+    key = previous or os.environ.get("SESSION_API_KEY") or secrets.token_urlsafe(32)
+    os.environ["OH_SESSION_API_KEYS_0"] = key
+    return key, previous
+
 def _openhands_workspace(
     server_image: str,
     network: str,
@@ -102,8 +110,9 @@ def _openhands_workspace(
     # Serialize only construction so concurrent assignments cannot wrap or
     # restore each other's hooks; conversations still run concurrently.
     with _OPENHANDS_WORKSPACE_START_LOCK:
+        session_key_env = "OH_SESSION_API_KEYS_0"
         original_env: dict[str, str | None] = {
-            key: os.environ.get(key) for key in proxy_keys
+            key: os.environ.get(key) for key in (*proxy_keys, session_key_env)
         }
         original_run_docker = docker_module._run_docker
         original_wait_for_health = docker_module.DockerWorkspace._wait_for_health
@@ -174,12 +183,11 @@ def _openhands_workspace(
         for key in proxy_keys:
             os.environ.pop(key, None)
 
-        # The SDK uses this exact key for both its client and Agent Server.
-        session_api_key = (
-            os.environ.get("OH_SESSION_API_KEYS_0")
-            or os.environ.get("SESSION_API_KEY")
-            or secrets.token_urlsafe(32)
-        )
+        # DockerWorkspace passes this variable to Docker as an inherited
+        # environment entry. api_key= configures the coordinator client, but
+        # without exporting this variable the Agent Server starts unauthenticated
+        # and refuses its 0.0.0.0 bind.
+        session_api_key, _ = _openhands_session_key()
         try:
             return DockerWorkspace(
                 server_image=server_image,
