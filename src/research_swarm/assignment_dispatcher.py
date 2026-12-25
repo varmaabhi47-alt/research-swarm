@@ -37,12 +37,16 @@ def _container_failure_details(container: Any, error: Exception) -> str:
         state = {}
     try:
         raw_logs = container.logs(stdout=True, stderr=True, tail=120)
-        logs = raw_logs.decode("utf-8", errors="replace") if isinstance(raw_logs, bytes) else str(raw_logs)
+        logs = (
+            raw_logs.decode("utf-8", errors="replace")
+            if isinstance(raw_logs, bytes)
+            else str(raw_logs)
+        )
     except Exception as log_error:  # noqa: BLE001
         logs = f"Container logs unavailable: {type(log_error).__name__}"
     logs = re.sub(r"(?i)\\bBearer\\s+[^\\s,;]+", "Bearer [REDACTED]", logs)
-    logs = re.sub(r"\\bnvapi-[A-Za-z0-9_-]{12,}\\b", "[REDACTED]", logs)
-    logs = re.sub(r"\\bsk-[A-Za-z0-9_-]{12,}\\b", "[REDACTED]", logs)
+    logs = re.sub(r"\bnvapi-[A-Za-z0-9_-]{12,}\\b", "[REDACTED]", logs)
+    logs = re.sub(r"\bsk-[A-Za-z0-9_-]{12,}\\b", "[REDACTED]", logs)
     logs = logs[-4000:]
     status = str(state.get("Status", "unknown"))[:40]
     exit_code = state.get("ExitCode", "unknown")
@@ -161,7 +165,9 @@ def _openhands_workspace(
                     container.remove(force=True, v=True)
                 except Exception as cleanup_error:  # noqa: BLE001
                     logger.debug("Failed to remove unhealthy OpenHands container: %s", cleanup_error)
-                raise RuntimeError(f"OpenHands Agent Server health check failed: {details}") from exc
+                raise RuntimeError(
+                    f"OpenHands Agent Server health check failed: {details}"
+                ) from exc
 
         docker_module._run_docker = secure_run_docker
         docker_module.DockerWorkspace._wait_for_health = wait_for_internal_container
