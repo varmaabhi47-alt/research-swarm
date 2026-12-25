@@ -157,7 +157,7 @@ def _openhands_workspace(
             object.__setattr__(self, "host", f"http://{container_ip}:8000")
             try:
                 return original_wait_for_health(self, timeout=timeout)
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 # Preserve the real startup failure before DockerWorkspace's
                 # constructor unwinds and its temporary resources are cleaned.
                 details = _container_failure_details(container, exc)
