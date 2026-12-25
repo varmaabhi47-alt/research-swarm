@@ -135,7 +135,8 @@ def test_openhands_startup_diagnostics_capture_exit_state_and_redact_secrets():
     from research_swarm.assignment_dispatcher import _container_failure_details
 
     class FailedContainer:
-        attrs = {"State": {"Status": "exited", "ExitCode": 137}}
+        def __init__(self):
+            self.attrs = {"State": {"Status": "exited", "ExitCode": 137}}
 
         def reload(self):
             return None
