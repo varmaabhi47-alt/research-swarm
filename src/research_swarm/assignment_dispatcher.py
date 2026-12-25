@@ -77,12 +77,15 @@ def _event_text(event: Any) -> str:
 
 
 
-def _openhands_session_key() -> tuple[str, str | None]:
+def _openhands_session_key() -> str:
     """Export the session key DockerWorkspace passes through to its container."""
-    previous = os.environ.get("OH_SESSION_API_KEYS_0")
-    key = previous or os.environ.get("SESSION_API_KEY") or secrets.token_urlsafe(32)
+    key = (
+        os.environ.get("OH_SESSION_API_KEYS_0")
+        or os.environ.get("SESSION_API_KEY")
+        or secrets.token_urlsafe(32)
+    )
     os.environ["OH_SESSION_API_KEYS_0"] = key
-    return key, previous
+    return key
 
 def _openhands_workspace(
     server_image: str,
@@ -187,7 +190,7 @@ def _openhands_workspace(
         # environment entry. api_key= configures the coordinator client, but
         # without exporting this variable the Agent Server starts unauthenticated
         # and refuses its 0.0.0.0 bind.
-        session_api_key, _ = _openhands_session_key()
+        session_api_key = _openhands_session_key()
         try:
             return DockerWorkspace(
                 server_image=server_image,
