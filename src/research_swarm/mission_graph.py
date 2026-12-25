@@ -161,11 +161,33 @@ class MissionGraph:
 
     def _synthesize(self, state: MissionState) -> dict[str, Any]:
         outputs = state.get("outputs", [])
-        if not outputs or any(item.get("status") != "completed" for item in outputs):
-            return {
-                "status": "failed",
-                "error": "Synthesis blocked because one or more specialists failed.",
-            }
+        failed = [item for item in outputs if item.get("status") != "completed"]
+        if not outputs or failed:
+            # Preserve bounded, actionable adapter diagnostics. Previously this
+            # collapsed every specialist failure into one generic message, hiding
+            # NVIDIA finish_reason/token metadata already attached by the adapter.
+            import re
+
+            details = []
+            for item in failed:
+                name = str(item.get("specialist", "unknown"))[:80]
+                detail = str(item.get("error", "unspecified failure"))[:1200]
+                detail = re.sub(
+                    r"(?i)bearer\s+[A-Za-z0-9._~+/=-]+",
+                    "Bearer [REDACTED]",
+                    detail,
+                )
+                detail = re.sub(
+                    r"(?i)(nvapi-[A-Za-z0-9_-]{8,}|sk-[A-Za-z0-9_-]{8,})",
+                    "[REDACTED_KEY]",
+                    detail,
+                )
+                details.append(f"{name}: {detail}")
+            suffix = " ".join(details)[:4000]
+            error = "Synthesis blocked because one or more specialists failed."
+            if suffix:
+                error += f" Specialist diagnostics: {suffix}"
+            return {"status": "failed", "error": error}
         result = self._synthesizer(state["task"], outputs)
         if not isinstance(result, dict):
             raise TypeError("Synthesizer result must be a dictionary.")
