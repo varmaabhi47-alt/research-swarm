@@ -160,7 +160,8 @@ def test_openhands_docker_subprocess_receives_session_key_even_with_stale_env(
         return None
 
     class FakeDockerWorkspace:
-        _wait_for_health = lambda self, *, timeout: None
+        def _wait_for_health(self, *, timeout):
+            return None
 
         def __init__(self, **kwargs):
             # Simulate the SDK passing a process-environment snapshot that
