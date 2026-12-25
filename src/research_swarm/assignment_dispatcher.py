@@ -119,6 +119,7 @@ def _openhands_workspace(
         }
         original_run_docker = docker_module._run_docker
         original_wait_for_health = docker_module.DockerWorkspace._wait_for_health
+        session_key_value: str | None = None
 
         def secure_run_docker(command, process_env):
             command = list(command)
@@ -151,6 +152,12 @@ def _openhands_workspace(
             env = dict(process_env)
             for key in proxy_keys:
                 env.pop(key, None)
+            # OpenHands' SDK constructs a bare "-e OH_SESSION_API_KEYS_0"
+            # entry. Its subprocess environment can be a snapshot that predates
+            # our os.environ update, so explicitly hand the credential to the
+            # Docker CLI process without putting it in command-line arguments.
+            if session_key_value:
+                env[session_key_env] = session_key_value
             return original_run_docker(command, env)
 
         def wait_for_internal_container(self, *, timeout):
@@ -191,6 +198,7 @@ def _openhands_workspace(
         # without exporting this variable the Agent Server starts unauthenticated
         # and refuses its 0.0.0.0 bind.
         session_api_key = _openhands_session_key()
+        session_key_value = session_api_key
         try:
             return DockerWorkspace(
                 server_image=server_image,
