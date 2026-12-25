@@ -144,6 +144,53 @@ def test_openhands_session_key_is_exported_for_docker(monkeypatch):
     assert os.environ["OH_SESSION_API_KEYS_0"] == key
 
 
+def test_openhands_docker_subprocess_receives_session_key_even_with_stale_env(
+    monkeypatch, tmp_path
+):
+    pytest.importorskip("openhands.workspace")
+    import importlib
+    import openhands.workspace
+
+    docker_module = importlib.import_module("openhands.workspace.docker.workspace")
+    captured = {}
+
+    def capture_docker(command, process_env):
+        captured["command"] = list(command)
+        captured["env"] = dict(process_env)
+        return None
+
+    class FakeDockerWorkspace:
+        _wait_for_health = lambda self, *, timeout: None
+
+        def __init__(self, **kwargs):
+            # Simulate the SDK passing a process-environment snapshot that
+            # does not contain the key exported moments earlier by the caller.
+            docker_module._run_docker(
+                ["docker", "run", "-d", "-e", "OH_SESSION_API_KEYS_0", kwargs["server_image"]],
+                {"PATH": "/usr/bin"},
+            )
+
+    monkeypatch.setattr(docker_module, "_run_docker", capture_docker)
+    monkeypatch.setattr(openhands.workspace, "DockerWorkspace", FakeDockerWorkspace)
+    monkeypatch.delenv("OH_SESSION_API_KEYS_0", raising=False)
+    monkeypatch.setenv("SESSION_API_KEY", "explicit-session-secret")
+
+    from research_swarm.assignment_dispatcher import _openhands_workspace
+
+    _openhands_workspace(
+        "agent-server@sha256:" + "a" * 64,
+        "rs-test-egress",
+        tmp_path,
+        "http://egress-proxy:3128",
+        object(),
+    )
+
+    assert captured["env"]["OH_SESSION_API_KEYS_0"] == "explicit-session-secret"
+    # Keep the secret out of argv and therefore out of process listings/logs.
+    assert "explicit-session-secret" not in captured["command"]
+    assert captured["command"].count("-e") >= 1
+
+
 def test_openhands_docker_run_keeps_failed_container_for_diagnostics():
     from research_swarm.assignment_dispatcher import _without_docker_auto_remove
 
