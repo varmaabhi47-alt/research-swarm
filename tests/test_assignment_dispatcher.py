@@ -123,21 +123,24 @@ class FakeConversation:
         self.closed = True
 
 
-def test_openhands_session_key_is_exported_for_docker_and_restored(monkeypatch):
+def test_openhands_session_key_is_exported_for_docker(monkeypatch):
     from research_swarm.assignment_dispatcher import _openhands_session_key
 
     monkeypatch.delenv("OH_SESSION_API_KEYS_0", raising=False)
     monkeypatch.setenv("SESSION_API_KEY", "provided-session-secret")
-    key, previous = _openhands_session_key()
+    key = _openhands_session_key()
     assert key == "provided-session-secret"
-    assert previous is None
     assert os.environ["OH_SESSION_API_KEYS_0"] == key
 
     monkeypatch.delenv("SESSION_API_KEY", raising=False)
     monkeypatch.setenv("OH_SESSION_API_KEYS_0", "existing-session-secret")
-    key, previous = _openhands_session_key()
+    key = _openhands_session_key()
     assert key == "existing-session-secret"
-    assert previous == "provided-session-secret"
+    assert os.environ["OH_SESSION_API_KEYS_0"] == key
+
+    monkeypatch.delenv("OH_SESSION_API_KEYS_0")
+    key = _openhands_session_key()
+    assert len(key) >= 40
     assert os.environ["OH_SESSION_API_KEYS_0"] == key
 
 
